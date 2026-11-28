@@ -12,6 +12,9 @@ const CSS = `
 .tri-sub{font-size:13px;color:var(--text-secondary);line-height:1.5;margin-bottom:12px}
 .tri-destaque{font-size:14px;line-height:1.5;margin-bottom:14px}
 .tri-btn{background:var(--gold);color:#0D2B45;border:none;border-radius:10px;padding:11px 18px;font-size:14px;font-weight:700;font-family:'Inter',sans-serif;cursor:pointer;width:100%}
+.tri-carregando{display:flex;align-items:center;gap:10px;margin:4px 0 0}
+.tri-spinner{width:16px;height:16px;border:2px solid var(--border-gold);border-top-color:var(--gold);border-radius:50%;animation:tri-gira .8s linear infinite;flex-shrink:0}
+@keyframes tri-gira{to{transform:rotate(360deg)}}
 .tri-aviso{font-size:11px;color:var(--text-secondary);line-height:1.5;margin-top:12px;opacity:.85}
 .tri-overlay{position:fixed;inset:0;background:rgba(0,0,0,0.8);display:flex;align-items:flex-end;justify-content:center;z-index:10050}
 .tri-overlay[hidden]{display:none}
@@ -119,26 +122,51 @@ function _montarModal(perguntas, aviso, periodo) {
  * Monta o quadro dentro de `container` (fica escondido até a resposta do servidor).
  * opts.periodo: () => ({ mes, ano }) do mês em tela (opcional; padrão: mês atual).
  */
+// Cabeçalho do quadro. O rótulo fica em maiúsculas pelo estilo, mas o nome é sempre TrilogIA.
+function _rotulo() {
+  const rot = _el('div', 'tri-rot', '✦ ');
+  const nomeTri = _el('span', null, 'TrilogIA');
+  nomeTri.style.textTransform = 'none';
+  rot.append(nomeTri, document.createTextNode(', sua analista de números'));
+  return rot;
+}
+
+// Spinner enquanto o servidor responde (28/11/2026): na primeira abertura do
+// dia a função "acorda" e leva uns segundos. Só aparece para quem já teve a
+// TrilogIA liberada neste navegador, para não piscar para quem não tem.
+const _CHAVE_OK = 'trilogiaDisponivel';
+function _jaTeveTrilogia() { try { return localStorage.getItem(_CHAVE_OK) === '1'; } catch (_) { return false; } }
+function _lembrarTrilogia(ok) { try { ok ? localStorage.setItem(_CHAVE_OK, '1') : localStorage.removeItem(_CHAVE_OK); } catch (_) {} }
+
+function _mostrarCarregando(container) {
+  _css();
+  container.textContent = '';
+  const card = _el('div', 'tri-card');
+  card.appendChild(_rotulo());
+  const linha = _el('div', 'tri-sub tri-carregando');
+  linha.append(_el('span', 'tri-spinner'), document.createTextNode('Carregando o destaque do mês…'));
+  card.appendChild(linha);
+  container.appendChild(card);
+  container.hidden = false;
+}
+
 export async function montarTrilogia(container, opts = {}) {
   if (!container) return;
   container.hidden = true;
+  if (_jaTeveTrilogia()) _mostrarCarregando(container);
   const periodo = typeof opts.periodo === 'function' ? opts.periodo : () => null;
   let st;
   try {
     const p = periodo() || {};
     st = await statusTrilogia(p.mes, p.ano);
-  } catch (_) { return; }
-  if (!st || !st.disponivel) return;
+  } catch (_) { container.hidden = true; return; }
+  if (!st || !st.disponivel) { _lembrarTrilogia(false); container.hidden = true; return; }
+  _lembrarTrilogia(true);
   _css();
   const abrir = _montarModal(st.perguntas || {}, st.aviso || '', periodo);
   container.textContent = '';
   const card = _el('div', 'tri-card');
-  // O rótulo fica em maiúsculas pelo estilo, mas o nome é sempre TrilogIA.
-  const rot = _el('div', 'tri-rot', '✦ ');
-  const nomeTri = _el('span', null, 'TrilogIA');
-  nomeTri.style.textTransform = 'none';
-  rot.append(nomeTri, document.createTextNode(', sua analista de números'));
-  card.appendChild(rot);
+  card.appendChild(_rotulo());
   if (st.destaque) card.appendChild(_el('div', 'tri-destaque', st.destaque));
   else card.appendChild(_el('div', 'tri-sub', 'Pergunte sobre a sua sobra, os limites, o patrimônio, as reservas e a sua meta.'));
   const b = _el('button', 'tri-btn', 'Perguntar à TrilogIA');
