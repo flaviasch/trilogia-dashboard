@@ -836,6 +836,10 @@ export async function getContasPJTodas() {
 }
 
 // ─── LGPD — PJ (29/07/2026, Fase Venda) ───────────────────────────────────────
+// Registro de acesso ao Dashboard PJ (28/11/2026). O servidor usa o uid logado.
+export async function registrarAcessoPJ() {
+  return callPJ('registrarAcesso')({ contexto: 'pj' });
+}
 export async function aceitarLGPDPJ(uid) {
   return callPJ('aceitarLGPDPJ')({ uid });
 }

@@ -5114,6 +5114,28 @@ exports.registrarAcesso = onCall({}, async (request) => {
   const uid  = auth.uid;
 
   const agora = admin.firestore.FieldValue.serverTimestamp();
+
+  // Dashboard PJ (28/11/2026): grava em contasPJ, nunca em mentoradas. Usa só
+  // o uid logado, então o "ver como" do admin não marca acesso na cliente.
+  if (request.data?.contexto === 'pj') {
+    const titular = auth.token.pjOwnerUid;
+    if (titular) {
+      const contaRef = db.collection('contasPJ').doc(titular);
+      const sub = await contaRef.collection('usuariosSecundarios').doc(uid).get();
+      if (sub.exists && sub.data().ativo === true && (await contaRef.get()).exists) {
+        await contaRef.update({ ultimoAcessoEquipePJ: agora });
+      }
+      return { ok: true };
+    }
+    const contaRef = db.collection('contasPJ').doc(uid);
+    await db.runTransaction(async (tx) => {
+      const conta = await tx.get(contaRef);
+      if (!conta.exists) return;
+      tx.update(contaRef, { ultimoAcessoPJ: agora, ...calcularAcessoPJ(conta.data(), new Date()) });
+    });
+    return { ok: true };
+  }
+
   const mesAtual = new Date().toISOString().slice(0, 7); // YYYY-MM
 
   const docRef = db.collection('mentoradas').doc(uid);
@@ -5196,27 +5218,38 @@ exports.registrarEvento = onCall({}, async (request) => {
 // 12/12/2026). Gravada junto com todo aceite (PF, PJ e parceiro). A partir da
 // vigência, quem tem versão diferente vê o modal de novo aceite.
 const LGPD_VERSAO_ATUAL = '2026-11-27';
+const { montarHistoricoLGPD } = require('./lib/lgpd');
+const { calcularAcessoPJ }    = require('./lib/acesso-pj');
+
+/**
+ * Grava o aceite sem apagar os anteriores. Aceitar de novo a mesma versão não
+ * muda a data registrada. Retorna false se o documento não existe.
+ */
+async function _registrarAceiteLGPD(ref, campoAceite, campoData) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return false;
+    const dados = snap.data();
+    const { historico, novo } = montarHistoricoLGPD(
+      dados, [campoData], LGPD_VERSAO_ATUAL, admin.firestore.Timestamp.now());
+    const update = { [campoAceite]: true, lgpdVersao: LGPD_VERSAO_ATUAL, lgpdHistorico: historico };
+    if (novo || !dados[campoData]) update[campoData] = admin.firestore.FieldValue.serverTimestamp();
+    tx.update(ref, update);
+    return true;
+  });
+}
 
 exports.aceitarLGPD = onCall({}, async (request) => {
   const auth = requireAuth(request);
-  const ref = db.collection('mentoradas').doc(auth.uid);
-  if (!(await ref.get()).exists) {
+  const ok = await _registrarAceiteLGPD(
+    db.collection('mentoradas').doc(auth.uid), 'lgpdAceite', 'lgpdAceiteData');
+  if (!ok) {
     // Parceiro de Modo Casal usa a mesma tela inicial (index.html): grava o
     // aceite na conta dele, em vez de falhar num doc de mentorada inexistente.
-    const refParceiro = db.collection('contasParceiro').doc(auth.uid);
-    if (!(await refParceiro.get()).exists) throw new HttpsError('not-found', 'Conta não encontrada.');
-    await refParceiro.update({
-      lgpdAceite:   true,
-      lgpdAceiteEm: admin.firestore.FieldValue.serverTimestamp(),
-      lgpdVersao:   LGPD_VERSAO_ATUAL,
-    });
-    return { ok: true, lgpdVersao: LGPD_VERSAO_ATUAL };
+    const okParceiro = await _registrarAceiteLGPD(
+      db.collection('contasParceiro').doc(auth.uid), 'lgpdAceite', 'lgpdAceiteEm');
+    if (!okParceiro) throw new HttpsError('not-found', 'Conta não encontrada.');
   }
-  await ref.update({
-    lgpdAceite:     true,
-    lgpdAceiteData: admin.firestore.FieldValue.serverTimestamp(),
-    lgpdVersao:     LGPD_VERSAO_ATUAL,
-  });
   return { ok: true, lgpdVersao: LGPD_VERSAO_ATUAL };
 });
 
@@ -5227,13 +5260,9 @@ exports.aceitarLGPD = onCall({}, async (request) => {
  */
 exports.aceitarLGPDParceiro = onCall({}, async (request) => {
   const auth = requireAuth(request);
-  const ref = db.collection('contasParceiro').doc(auth.uid);
-  if (!(await ref.get()).exists) throw new HttpsError('not-found', 'Conta de parceiro não encontrada.');
-  await ref.update({
-    lgpdAceite:   true,
-    lgpdAceiteEm: admin.firestore.FieldValue.serverTimestamp(),
-    lgpdVersao:   LGPD_VERSAO_ATUAL,
-  });
+  const ok = await _registrarAceiteLGPD(
+    db.collection('contasParceiro').doc(auth.uid), 'lgpdAceite', 'lgpdAceiteEm');
+  if (!ok) throw new HttpsError('not-found', 'Conta de parceiro não encontrada.');
   return { ok: true, lgpdVersao: LGPD_VERSAO_ATUAL };
 });
 
@@ -8877,7 +8906,7 @@ exports.getOnboardingStatusPJ = onCall({}, async (request) => {
  */
 exports.salvarOnboardingPJ = onCall({}, async (request) => {
   const { uid, nomeEmpresa, cnpj, regime } = request.data;
-  requireSelfOrAdmin(request, uid);
+  const auth = requireSelfOrAdmin(request, uid);
   if (!nomeEmpresa || typeof nomeEmpresa !== 'string' || !nomeEmpresa.trim())
     throw new HttpsError('invalid-argument', 'nomeEmpresa é obrigatório.');
   if (!['mei', 'simples', 'presumido'].includes(regime))
@@ -8894,15 +8923,20 @@ exports.salvarOnboardingPJ = onCall({}, async (request) => {
     ...(jaExiste ? {} : {
       ativo: true,
       criadoEm: admin.firestore.FieldValue.serverTimestamp(),
+      // Só a própria titular gera aceite (auditoria 28/11/2026). Conta criada
+      // pelo admin fica sem aceite e a titular vê o modal no primeiro login.
       // Consentimento LGPD registrado no mesmo momento da criação — o
       // formulário de onboarding-pj.html exige o checkbox de ciência antes de
       // habilitar o botão "Continuar", então concluir o onboarding já
       // significa aceite (29/07/2026, ver .build-scope.md). Contas já
       // existentes (onboarding feito antes desta fatia) recebem o consentimento
       // separadamente via aceitarLGPDPJ, no primeiro login após o deploy.
-      lgpdAceitePJ: true,
-      lgpdAceiteDataPJ: admin.firestore.FieldValue.serverTimestamp(),
-      lgpdVersao: LGPD_VERSAO_ATUAL,
+      ...(auth.uid === uid ? {
+        lgpdAceitePJ: true,
+        lgpdAceiteDataPJ: admin.firestore.FieldValue.serverTimestamp(),
+        lgpdVersao: LGPD_VERSAO_ATUAL,
+        lgpdHistorico: [{ versao: LGPD_VERSAO_ATUAL, data: admin.firestore.Timestamp.now() }],
+      } : {}),
     }),
     atualizadoEm: admin.firestore.FieldValue.serverTimestamp(),
   }, { merge: true });
@@ -8917,14 +8951,11 @@ exports.salvarOnboardingPJ = onCall({}, async (request) => {
  */
 exports.aceitarLGPDPJ = onCall({}, async (request) => {
   const { uid } = request.data;
-  requireSelfOrAdmin(request, uid);
-  const ref  = db.collection('contasPJ').doc(uid);
-  if (!(await ref.get()).exists) throw new HttpsError('not-found', 'Conta PJ não encontrada.');
-  await ref.update({
-    lgpdAceitePJ: true,
-    lgpdAceiteDataPJ: admin.firestore.FieldValue.serverTimestamp(),
-    lgpdVersao: LGPD_VERSAO_ATUAL,
-  });
+  // Aceite é ato da titular: nem o admin grava em nome dela (auditoria 28/11/2026).
+  if (requireAuth(request).uid !== uid) throw new HttpsError('permission-denied', 'Acesso negado.');
+  const ok = await _registrarAceiteLGPD(
+    db.collection('contasPJ').doc(uid), 'lgpdAceitePJ', 'lgpdAceiteDataPJ');
+  if (!ok) throw new HttpsError('not-found', 'Conta PJ não encontrada.');
   return { ok: true };
 });
 

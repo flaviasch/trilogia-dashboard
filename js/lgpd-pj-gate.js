@@ -6,14 +6,27 @@
 // Antes da vigência não faz nenhuma chamada. ?lgpdData=AAAA-MM-DD simula a data.
 import { auth } from './firebase-config.js';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
-import { getContaPJ } from './api.js?v=90';
+import { getContaPJ, registrarAcessoPJ } from './api.js?v=94';
 import { LGPD_VIGENCIA, lgpdHoje, precisaNovoAceiteLGPD } from './lgpd-versao.js?v=1';
 
 const _paginaAtual = (window.location.pathname.split('/').pop() || '').toLowerCase();
 const _ignorar = ['login-pj.html', 'onboarding-pj.html'].includes(_paginaAtual);
 
+// Registro de acesso (28/11/2026): 1 chamada por sessão do navegador e dia.
+// No "ver como" do admin não registra. Falha não atrapalha a tela.
+async function _registrarAcesso(uid) {
+  try {
+    if (new URLSearchParams(window.location.search).get('viewAs') || localStorage.getItem('viewAsUid')) return;
+    const chave = `acessoPJ_${uid}_${new Date().toDateString()}`;
+    if (sessionStorage.getItem(chave)) return;
+    sessionStorage.setItem(chave, '1');
+    await registrarAcessoPJ();
+  } catch { /* sem bloqueio */ }
+}
+
 onAuthStateChanged(auth, async (user) => {
   if (!user || _ignorar) return;
+  _registrarAcesso(user.uid);
   if (lgpdHoje() < LGPD_VIGENCIA) return;
   let viewAs = '', subUser = false;
   try {
