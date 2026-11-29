@@ -1568,6 +1568,18 @@ export async function exportarMeusDados() {
   return call('exportarMeusDados')({ uid: uidAtual() });
 }
 
+// ─── WhatsApp (aceite no perfil) ─────────────────────────────────────────────
+
+/** { disponivel, temTelefone, telefone, optIn, optInEm, texto, versao } */
+export async function getWhatsappStatus() {
+  return call('getWhatsappStatus')({ uid: uidAtual() });
+}
+
+/** Só a titular: admin no "ver como" recebe permission-denied. */
+export async function salvarWhatsappOptIn(optIn) {
+  return call('salvarWhatsappOptIn')({ uid: uidAtual(), optIn: !!optIn });
+}
+
 // ─── Planejamento de orçamento por mês ───────────────────────────────────────
 
 /**

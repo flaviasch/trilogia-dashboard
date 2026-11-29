@@ -202,3 +202,51 @@ test('ehOptOut: SAIR e PARAR em qualquer caixa, com espaço ou pontuação', () 
   for (const t of ['SAIR', 'sair', ' Sair ', 'parar.', 'PARAR!', 'Párar']) assert.equal(W.ehOptOut(t), true, t);
   for (const t of ['quero sair', 'sair agora', 'oi', '', null, 'SAIRR']) assert.equal(W.ehOptOut(t), false, String(t));
 });
+
+// ── Fase 4: templates e aceite ───────────────────────────────────────────────
+
+test('formatarTelefone mostra o número do cadastro no padrão brasileiro', () => {
+  assert.equal(W.formatarTelefone('5511927975413'), '(11) 92797-5413');
+  assert.equal(W.formatarTelefone('(11) 92797-5413'), '(11) 92797-5413');
+  assert.equal(W.formatarTelefone('1133334444'), null);
+});
+
+test('primeiroNome: primeira palavra, sem quebra; vazio vira "mentorada"', () => {
+  assert.equal(W.primeiroNome('Ana Maria Souza'), 'Ana');
+  assert.equal(W.primeiroNome('  Lica\nCukier '), 'Lica');
+  assert.equal(W.primeiroNome(''), 'mentorada');
+  assert.equal(W.primeiroNome(null), 'mentorada');
+});
+
+test('prioridadeCurta nunca leva valor em reais', () => {
+  const codigos = ['fechar-conta', 'completar-aporte', 'cadastrar-reserva', 'proximo-objetivo', 'definir-aporte', 'manter-ritmo', 'outro'];
+  for (const codigo of codigos) {
+    const t = W.prioridadeCurta({ codigo, texto: 'Completar: o planejado é R$ 1.500,00' });
+    assert.ok(t && !/R\$|\d/.test(t), `${codigo}: ${t}`);
+  }
+  assert.equal(W.prioridadeCurta({ codigo: 'ajustar-categoria' }, 'Restaurante'), 'ajustar a categoria Restaurante');
+  assert.equal(W.prioridadeCurta({ codigo: 'ajustar-categoria' }, 'Casa\n  e   jardim'), 'ajustar a categoria Casa e jardim');
+  assert.equal(W.prioridadeCurta({ codigo: 'ajustar-categoria' }, ''), 'ajustar a categoria que passou do limite');
+});
+
+test('parametrosTemplate: ordem e quantidade de cada template, todos válidos para a Meta', () => {
+  assert.deepEqual(W.parametrosTemplate('lembrete_orcamento', { nome: 'Ana Souza', mesNome: 'dezembro de 2026' }), ['Ana', 'dezembro de 2026']);
+  assert.deepEqual(W.parametrosTemplate('lembrete_aporte', { nome: 'Ana', mesNome: 'dezembro de 2026' }), ['Ana', 'dezembro de 2026']);
+  const f = W.parametrosTemplate('fechamento_mensal', { nome: 'Ana', mesNome: 'novembro de 2026', nota: 71.6, prioridade: { codigo: 'completar-aporte' } });
+  assert.deepEqual(f, ['Ana', 'novembro de 2026', '72', 'completar o aporte da reserva']);
+  assert.equal(W.parametrosTemplate('fechamento_mensal', { nome: 'Ana', mesNome: 'x', nota: null, prioridade: null })[2], 'sem nota');
+  for (const [nome, campos] of Object.entries(W.TEMPLATES)) {
+    const p = W.parametrosTemplate(nome, { nome: 'Ana', mesNome: 'dezembro de 2026', nota: 50, prioridade: { codigo: 'fechar-conta' } });
+    assert.equal(p.length, campos.length);
+    assert.ok(p.every(W.validarParametroTemplate), nome);
+  }
+  assert.throws(() => W.parametrosTemplate('nao_existe', {}));
+});
+
+test('texto do aceite cita a Meta, o número e o SAIR', () => {
+  const t = W.textoOptIn('(11) 92797-5413');
+  assert.match(t, /\(11\) 92797-5413/);
+  assert.match(t, /Meta/);
+  assert.match(t, /SAIR/);
+  assert.ok(!t.includes('—'));
+});

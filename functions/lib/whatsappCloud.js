@@ -245,8 +245,93 @@ function _falha(codigo, mensagem) {
   return { ok: false, id: null, messageStatus: null, erro: { codigo, mensagem } };
 }
 
+// ── Templates e aceite (fase 4) ────────────────────────────────────────────
+//
+// Textos aprovados pela Flávia em 29/11/2026 (categoria Utilidade, pt_BR). O link
+// é fixo no corpo; as variáveis são só as listadas aqui, nesta ordem. Sem valores
+// em reais no WhatsApp: o fechamento vai com nota e prioridade curta.
+
+const IDIOMA_TEMPLATES = 'pt_BR';
+const TEMPLATES = {
+  lembrete_orcamento: ['primeiroNome', 'mesNome'],
+  fechamento_mensal:  ['primeiroNome', 'mesNome', 'nota', 'prioridade'],
+  lembrete_aporte:    ['primeiroNome', 'mesNome'],
+};
+
+const OPT_IN_VERSAO = '2026-11-29';
+
+function textoOptIn(telefoneFormatado) {
+  return `Quero receber lembretes do Dashboard Trilogia por WhatsApp no número ${telefoneFormatado}. ` +
+    'As mensagens são enviadas pelo WhatsApp, serviço da Meta, que processa o envio. ' +
+    'Não envio valores detalhados por lá, só lembretes, a nota e a prioridade do mês. ' +
+    'Posso sair quando quiser, desmarcando aqui ou respondendo SAIR.';
+}
+
+/** '5511927975413' (ou qualquer formato BR) → '(11) 92797-5413'. Null se inválido. */
+function formatarTelefone(tel) {
+  const n = normalizarTelefone(tel);
+  if (!n) return null;
+  return `(${n.slice(2, 4)}) ${n.slice(4, 9)}-${n.slice(9)}`;
+}
+
+/** Texto limpo para variável de template: sem quebra de linha, tab ou espaços repetidos. */
+function _limparVariavel(s, max) {
+  return String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, max);
+}
+
+function primeiroNome(nome) {
+  const p = _limparVariavel(nome, 60).split(' ')[0];
+  return p || 'mentorada';
+}
+
+/**
+ * Prioridade do fechamento sem valores em reais. Recebe o objeto `prioridade`
+ * de lib/fechamento (codigo + texto) e, para 'ajustar-categoria', o nome da
+ * categoria mais estourada.
+ */
+function prioridadeCurta(prioridade, nomeCategoria) {
+  const codigo = prioridade && prioridade.codigo;
+  switch (codigo) {
+    case 'fechar-conta':      return 'fechar o mês no positivo';
+    case 'completar-aporte':  return 'completar o aporte da reserva';
+    case 'ajustar-categoria': {
+      const cat = _limparVariavel(nomeCategoria, 40);
+      return cat ? `ajustar a categoria ${cat}` : 'ajustar a categoria que passou do limite';
+    }
+    case 'cadastrar-reserva': return 'cadastrar a sua reserva';
+    case 'proximo-objetivo':  return 'definir o próximo objetivo';
+    case 'definir-aporte':    return 'definir um aporte mensal';
+    case 'manter-ritmo':      return 'manter o ritmo do aporte';
+    default:                  return 'ver a prioridade no Dashboard';
+  }
+}
+
+/**
+ * Lista de variáveis na ordem do template. Lança se o template não existir.
+ * dados: { nome, mesNome, nota (número ou null), prioridade, nomeCategoria }
+ */
+function parametrosTemplate(template, dados = {}) {
+  const campos = TEMPLATES[template];
+  if (!campos) throw new Error(`Template desconhecido: ${template}`);
+  const valores = {
+    primeiroNome: primeiroNome(dados.nome),
+    mesNome: _limparVariavel(dados.mesNome, 40),
+    nota: Number.isFinite(Number(dados.nota)) && dados.nota !== null && dados.nota !== '' ? String(Math.round(Number(dados.nota))) : 'sem nota',
+    prioridade: prioridadeCurta(dados.prioridade, dados.nomeCategoria),
+  };
+  return campos.map(c => valores[c]);
+}
+
 module.exports = {
   GRAPH_API_VERSION,
+  IDIOMA_TEMPLATES,
+  TEMPLATES,
+  OPT_IN_VERSAO,
+  textoOptIn,
+  formatarTelefone,
+  primeiroNome,
+  prioridadeCurta,
+  parametrosTemplate,
   JANELA_ATENDIMENTO_MS,
   normalizarTelefone,
   mascararTelefone,

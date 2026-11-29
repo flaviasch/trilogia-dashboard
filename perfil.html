@@ -452,6 +452,19 @@
       </div>
     </div>
 
+    <!-- Lembretes por WhatsApp (aceite; aparece só se config/whatsapp liberar) -->
+    <div id="cardWhatsapp" style="display:none;margin-top:40px;padding:24px;background:rgba(var(--rgb-fg),0.03);border:1px solid rgba(var(--rgb-fg),0.08);border-radius:12px;">
+      <div style="font-family:'Playfair Display',serif;font-size:16px;font-weight:600;margin-bottom:8px;">Lembretes por WhatsApp</div>
+      <div id="waSemTelefone" style="display:none;font-size:13px;color:rgba(var(--rgb-fg),0.55);line-height:1.6;">
+        Não há celular no seu cadastro. Peça à Flávia para cadastrar o seu telefone.
+      </div>
+      <label id="waLabel" style="display:none;align-items:flex-start;gap:12px;cursor:pointer;font-size:13px;line-height:1.6;color:rgba(var(--rgb-fg),0.75);">
+        <input type="checkbox" id="waOptIn" style="margin-top:4px;width:18px;height:18px;accent-color:var(--gold);flex-shrink:0;cursor:pointer;" />
+        <span id="waTexto"></span>
+      </label>
+      <div id="waStatus" style="font-size:12px;color:rgba(var(--rgb-fg),0.45);margin-top:10px;"></div>
+    </div>
+
     <!-- Exportar dados (LGPD) -->
     <div style="margin-top:40px;padding:24px;background:rgba(var(--rgb-fg),0.03);border:1px solid rgba(var(--rgb-fg),0.08);border-radius:12px;">
       <div style="font-family:'Playfair Display',serif;font-size:16px;font-weight:600;margin-bottom:8px;">Seus dados</div>
@@ -499,7 +512,7 @@
 
   <script type="module">
     import { auth } from './js/firebase-config.js';
-    import { getPerfil, savePerfil, getReservas, exportarMeusDados, setViewAsUid, registrarEvento, msgErro, getNivelAcesso } from './js/api.js?v=62';
+    import { getPerfil, savePerfil, getReservas, exportarMeusDados, setViewAsUid, registrarEvento, msgErro, getNivelAcesso, getWhatsappStatus, salvarWhatsappOptIn } from './js/api.js?v=96';
     import { toast, setLoading } from './js/ui.js';
     import { cacheGet, cacheSet } from './js/page-cache.js';
     import { isAdmin } from './js/admin-guard.js';
@@ -644,6 +657,7 @@
       renderPerfilAtual();
       document.getElementById('loadingOverlay').style.display = 'none';
       document.getElementById('mainContent').style.display = 'block';
+      carregarWhatsapp(); // sem await: não atrasa a tela
     }
 
     // ─── Validade ─────────────────────────────
@@ -904,6 +918,56 @@
       // botão de e-mail (mailto:, que não depende de navegação de página) funcionar.
       document.addEventListener('click', e => { if (!pop.contains(e.target)) pop.classList.add('hidden'); });
     })();
+
+    // ─── Lembretes por WhatsApp (aceite) ─────────────────────────────────────
+    // Card só aparece se o servidor disser que está disponível para esta conta
+    // (config/whatsapp). Aceite só pela titular: no "ver como" fica desabilitado.
+    async function carregarWhatsapp() {
+      const card = document.getElementById('cardWhatsapp');
+      if (!card) return;
+      let st;
+      try { st = await getWhatsappStatus(); } catch (err) { console.warn('WhatsApp status:', err); return; }
+      if (!st || !st.disponivel) { card.style.display = 'none'; return; }
+      card.style.display = 'block';
+      const semTel = document.getElementById('waSemTelefone');
+      const label  = document.getElementById('waLabel');
+      const box    = document.getElementById('waOptIn');
+      const status = document.getElementById('waStatus');
+      if (!st.temTelefone) { semTel.style.display = 'block'; label.style.display = 'none'; return; }
+      semTel.style.display = 'none';
+      label.style.display = 'flex';
+      document.getElementById('waTexto').textContent = st.texto || '';
+      box.checked = !!st.optIn;
+      const descrever = (s) => {
+        if (s.optIn && s.optInEm) return 'Ativado em ' + new Date(s.optInEm).toLocaleDateString('pt-BR') + '.';
+        if (!s.optIn && s.optInOrigem === 'whatsapp_opt_out') return 'Você saiu respondendo SAIR no WhatsApp. Marque de novo se quiser voltar a receber.';
+        return s.optIn ? 'Ativado.' : 'Desativado.';
+      };
+      status.textContent = descrever(st);
+      status.style.color = '';
+      if (VIEW_AS_UID) {
+        box.disabled = true;
+        status.textContent += ' Só a titular da conta pode alterar.';
+        return;
+      }
+      box.onchange = async () => {
+        const quer = box.checked;
+        box.disabled = true;
+        status.textContent = 'Salvando...';
+        status.style.color = '';
+        try {
+          await salvarWhatsappOptIn(quer);
+          status.textContent = quer ? 'Ativado. Você vai receber os lembretes por WhatsApp.' : 'Desativado. Você não vai mais receber lembretes por WhatsApp.';
+          status.style.color = '#4ade80';
+        } catch (err) {
+          box.checked = !quer;
+          status.textContent = (err && err.message) || 'Não consegui salvar. Tente novamente.';
+          status.style.color = '#f87171';
+        } finally {
+          box.disabled = false;
+        }
+      };
+    }
 
     // ─── Exportar dados (LGPD portabilidade) ────────────────────────────────
     document.getElementById('btnExportarDados')?.addEventListener('click', async () => {

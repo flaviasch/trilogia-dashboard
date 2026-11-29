@@ -14916,6 +14916,14 @@ async function _waTratarMensagem(msg) {
       whatsappOptInEm: admin.firestore.FieldValue.serverTimestamp(),
       whatsappOptInOrigem: 'whatsapp_opt_out',
     });
+    batch.set(d.ref.collection('whatsappConsentimentos').doc(), {
+      optIn: false,
+      em: admin.firestore.FieldValue.serverTimestamp(),
+      origem: 'whatsapp_opt_out',
+      versao: null,
+      telefone: msg.de,
+      texto: null,
+    });
   }
   await batch.commit();
   console.log(`[whatsappWebhook] Opt-out registrado para ${telMask} (${alvos.length} conta(s)).`);
@@ -14985,6 +14993,84 @@ exports.whatsappWebhook = onRequest({ cors: false, secrets: [sWhatsappAppSecret,
     }
   }
   res.status(falhou ? 500 : 200).send(falhou ? 'retry' : 'ok');
+});
+
+// ─── WhatsApp fase 4, parte 1: aceite no perfil ──────────────────────────────
+//
+// Telefone = campo `telefone` do cadastro (decisão da Flávia, 29/11/2026). O card
+// só aparece se config/whatsapp permitir esse telefone (sem documento: escondido).
+// O texto do aceite informa que a Meta processa o envio; a versão vai gravada.
+
+exports.getWhatsappStatus = onCall({}, async (request) => {
+  requireAuth(request);
+  const uid = request.data?.uid;
+  if (!uid) throw new HttpsError('invalid-argument', 'uid é obrigatório.');
+  requireSelfOrAdmin(request, uid);
+  const [snap, cfg] = await Promise.all([db.collection('mentoradas').doc(uid).get(), _lerCfgWhatsapp()]);
+  if (!snap.exists) return { disponivel: false };
+  const m = snap.data() || {};
+  if (!_whatsappPermitido(cfg, m.telefone)) {
+    // Fora do grupo de teste (ou sem telefone válido em modo teste): card escondido.
+    // Em modo 'on' sem telefone, mostra o card pedindo o cadastro do número.
+    if (cfg.modo === 'on') {
+      return { disponivel: true, temTelefone: false, optIn: false, texto: null, versao: whatsappCloud.OPT_IN_VERSAO };
+    }
+    return { disponivel: false };
+  }
+  const telefone = whatsappCloud.formatarTelefone(m.telefone);
+  return {
+    disponivel: true,
+    temTelefone: true,
+    telefone,
+    optIn: m.whatsappOptIn === true,
+    optInEm: m.whatsappOptInEm?.toDate ? m.whatsappOptInEm.toDate().toISOString() : null,
+    optInOrigem: m.whatsappOptInOrigem || null,
+    texto: whatsappCloud.textoOptIn(telefone),
+    versao: whatsappCloud.OPT_IN_VERSAO,
+  };
+});
+
+exports.salvarWhatsappOptIn = onCall({}, async (request) => {
+  const auth = requireAuth(request);
+  const uid = request.data?.uid;
+  const optIn = request.data?.optIn;
+  if (!uid || typeof optIn !== 'boolean') throw new HttpsError('invalid-argument', 'uid e optIn (true/false) são obrigatórios.');
+  // Consentimento é da titular: admin no "ver como" não marca nem desmarca.
+  if (auth.uid !== uid) throw new HttpsError('permission-denied', 'Só a titular da conta pode alterar o aceite do WhatsApp.');
+  await checkRateLimit(uid, 'salvarWhatsappOptIn', 10, 60_000);
+
+  const ref = db.collection('mentoradas').doc(uid);
+  const [snap, cfg] = await Promise.all([ref.get(), _lerCfgWhatsapp()]);
+  if (!snap.exists) throw new HttpsError('not-found', 'Conta não encontrada.');
+  const m = snap.data() || {};
+  const telefone = whatsappCloud.normalizarTelefone(m.telefone);
+  if (optIn) {
+    if (!telefone) throw new HttpsError('failed-precondition', 'Não há telefone celular válido no seu cadastro.');
+    if (!_whatsappPermitido(cfg, telefone)) throw new HttpsError('failed-precondition', 'Os lembretes por WhatsApp ainda não estão disponíveis para a sua conta.');
+  }
+
+  const agora = admin.firestore.FieldValue.serverTimestamp();
+  const batch = db.batch();
+  batch.update(ref, {
+    whatsappOptIn: optIn,
+    whatsappOptInEm: agora,
+    whatsappOptInOrigem: 'perfil',
+    whatsappOptInVersao: optIn ? whatsappCloud.OPT_IN_VERSAO : (m.whatsappOptInVersao || null),
+    whatsappOptInTelefone: optIn ? telefone : (m.whatsappOptInTelefone || null),
+  });
+  // Histórico do consentimento (prova do aceite e da saída). Apagado junto com a
+  // conta pelo recursiveDelete do deletarMentorada.
+  batch.set(ref.collection('whatsappConsentimentos').doc(), {
+    optIn,
+    em: agora,
+    origem: 'perfil',
+    versao: whatsappCloud.OPT_IN_VERSAO,
+    telefone: telefone || null,
+    texto: optIn ? whatsappCloud.textoOptIn(whatsappCloud.formatarTelefone(telefone)) : null,
+  });
+  await batch.commit();
+  console.log(`[whatsappOptIn] ${optIn ? 'aceite' : 'saída'} pelo perfil (${whatsappCloud.mascararTelefone(telefone)}).`);
+  return { ok: true, optIn };
 });
 
 /**
