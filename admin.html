@@ -1829,6 +1829,7 @@
                 <th class="th-fin">Empresa</th>
                 <th class="th-fin">E-mail</th>
                 <th class="th-fin">Regime</th>
+                <th class="th-fin">Último acesso</th>
                 <th class="th-fin" style="text-align:center">Status</th>
                 <th class="th-fin"></th>
               </tr>
@@ -1841,6 +1842,69 @@
         </div>
       </div>
     </div><!-- /view-pj -->
+
+    <!-- ─── VIEW: DETALHE CONTA PJ (28/11/2026) ─────────────────────────
+         Engajamento da empresa: acessos (registrados desde 28/11/2026) e uso
+         de cada tela, contado pelos lançamentos que ela tem. ───────────── -->
+    <div class="view" id="view-pj-detalhe">
+      <div class="detalhe-header">
+        <button class="btn-voltar-lista" id="btnVoltarPJ">← Contas PJ</button>
+        <div style="flex:1">
+          <div class="detalhe-nome" id="pjdNome">—</div>
+          <div class="detalhe-meta" id="pjdMeta">—</div>
+        </div>
+        <button class="btn-acao" style="padding:6px 14px;font-size:12px" id="pjdVerDashboard">Ver dashboard PJ</button>
+      </div>
+
+      <div class="detalhe-grid">
+        <div class="detalhe-card">
+          <div class="detalhe-card-label">Engajamento</div>
+          <div style="display:flex;gap:20px;margin-top:6px;flex-wrap:wrap">
+            <div class="detalhe-card-pair">
+              <span class="label">Último acesso</span>
+              <span class="valor" id="pjdUltimoAcesso">—</span>
+            </div>
+            <div class="detalhe-card-pair">
+              <span class="label">Dias com acesso no mês</span>
+              <span class="valor" id="pjdAcessosMes">—</span>
+            </div>
+            <div class="detalhe-card-pair">
+              <span class="label">Dias com acesso no total</span>
+              <span class="valor" id="pjdAcessosTotal">—</span>
+            </div>
+            <div class="detalhe-card-pair">
+              <span class="label">Aceite LGPD</span>
+              <span class="valor" id="pjdLGPD" style="font-size:12px">—</span>
+            </div>
+          </div>
+          <div style="font-size:10px;color:var(--text-muted);margin-top:10px">Acessos registrados desde 28/11/2026. Conta no máximo um acesso por dia.</div>
+          <div style="margin-top:10px">
+            <button class="btn-acao btn-secundario" id="pjdComprovante" style="font-size:12px;padding:6px 14px;display:none">📄 Gerar comprovante</button>
+          </div>
+        </div>
+        <div class="detalhe-card">
+          <div class="detalhe-card-label">Uso do dashboard</div>
+          <div id="pjdUso" style="font-size:12px;color:var(--text-secondary);line-height:1.7">Carregando…</div>
+        </div>
+        <div class="detalhe-card">
+          <div class="detalhe-card-label">Caixa e equipe</div>
+          <div style="display:flex;gap:20px;margin-top:6px;flex-wrap:wrap">
+            <div class="detalhe-card-pair">
+              <span class="label">Saldo de caixa atualizado</span>
+              <span class="valor" id="pjdSaldoCaixa">—</span>
+            </div>
+            <div class="detalhe-card-pair">
+              <span class="label">Reserva mínima</span>
+              <span class="valor" id="pjdReservaMinima">—</span>
+            </div>
+            <div class="detalhe-card-pair">
+              <span class="label">Equipe</span>
+              <span class="valor" id="pjdEquipe">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div><!-- /view-pj-detalhe -->
 
     <!-- ─── ABA CONFIGURAÇÕES ──────────────────────────────────────────── -->
     <div id="view-configuracoes" class="view" style="max-width:600px;margin:0 auto;">
@@ -2346,7 +2410,8 @@
              getNotasEmitidas, saveNotaEmitida, deleteNotaEmitida,
              getImpostosPrevistos, editarValorImpostoPrevisto, marcarImpostoPago, deleteImpostoPrevisto,
              getContaPJ, definirAcessoPJ, getContasPJTodas, excluirContaPJ, criarContaPJ, editarContaPJ,
-             msgErro } from './js/api.js?v=93';
+             getEngajamentoPJ,
+             msgErro } from './js/api.js?v=95';
 
     console.log('%c[admin] ✅ v14 carregado', 'color:#CFAE65;font-weight:bold');
 
@@ -3669,12 +3734,12 @@
     }
     async function renderPJTodas() {
       const tbody = document.getElementById('tabelaPJ');
-      tbody.innerHTML = `<tr><td class="td-fin" colspan="5" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>`;
+      tbody.innerHTML = `<tr><td class="td-fin" colspan="6" style="text-align:center;color:var(--text-muted)">Carregando…</td></tr>`;
       let contas;
       try {
         contas = await getContasPJTodas();
       } catch (err) {
-        tbody.innerHTML = `<tr><td class="td-fin" colspan="5" style="text-align:center;color:var(--negative)">${_escPJ(msgErro(err))}</td></tr>`;
+        tbody.innerHTML = `<tr><td class="td-fin" colspan="6" style="text-align:center;color:var(--negative)">${_escPJ(msgErro(err))}</td></tr>`;
         return;
       }
 
@@ -3693,9 +3758,10 @@
 
       tbody.innerHTML = contas.map(c => `
         <tr>
-          <td class="td-fin nome">${_escPJ(c.nomeEmpresa) || '—'}</td>
+          <td class="td-fin nome"><button type="button" data-detalhe-pj="${c.uid}" title="Ver engajamento" style="background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--border-gold);text-underline-offset:3px">${_escPJ(c.nomeEmpresa) || '—'}</button></td>
           <td class="td-fin">${_escPJ(c.email) || '—'}</td>
           <td class="td-fin">${REGIME_LABEL_PJ[c.regime] || c.regime || '—'}</td>
+          <td class="td-fin">${formatarUltimoAcesso(c.ultimoAcessoPJ)}</td>
           <td class="td-fin" style="text-align:center">${c.ativo === false ? '<span class="badge-vencido">Inativa</span>' : '<span class="badge-pago">Ativa</span>'}</td>
           <td class="td-fin" style="text-align:center;white-space:nowrap">
             <button class="btn-acao" style="padding:5px 12px;font-size:12px" data-ver-pj="${c.uid}">Ver dashboard PJ</button>
@@ -3707,6 +3773,10 @@
 
       tbody.querySelectorAll('[data-ver-pj]').forEach(b => b.addEventListener('click', () => {
         window.location.href = `notas-pj.html?viewAs=${b.dataset.verPj}`;
+      }));
+
+      tbody.querySelectorAll('[data-detalhe-pj]').forEach(b => b.addEventListener('click', () => {
+        abrirDetalhePJ(b.dataset.detalhePj);
       }));
 
       tbody.querySelectorAll('[data-editar-pj]').forEach(b => b.addEventListener('click', () => {
@@ -3747,6 +3817,101 @@
       }));
       w.document.close();
     }
+
+    // ─── Detalhe da conta PJ: engajamento (28/11/2026) ─────────────────────
+    let _pjEmDetalhe = null;
+    function _dataTsPJ(ts) {
+      if (!ts) return null;
+      const d = typeof ts.toDate === 'function' ? ts.toDate()
+        : ts.seconds  != null ? new Date(ts.seconds  * 1000)
+        : ts._seconds != null ? new Date(ts._seconds * 1000)
+        : new Date(ts);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    function _mesAtualSPPJ() {
+      return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).format(new Date());
+    }
+
+    async function abrirDetalhePJ(uid) {
+      const c = _contasPJCache.find(x => x.uid === uid);
+      if (!c) return;
+      _pjEmDetalhe = uid;
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('ativo'));
+      document.getElementById('view-pj-detalhe').classList.add('ativo');
+      window.scrollTo(0, 0);
+
+      const criado = _dataTsPJ(c.criadoEm);
+      setText('pjdNome', c.nomeEmpresa || '—');
+      setText('pjdMeta', [c.email, REGIME_LABEL_PJ[c.regime] || c.regime,
+        criado ? `desde ${criado.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}` : null,
+        c.ativo === false ? 'inativa' : null].filter(Boolean).join(' · '));
+
+      setText('pjdUltimoAcesso', formatarUltimoAcesso(c.ultimoAcessoPJ));
+      setText('pjdAcessosMes', c.ultimoAcessoMesPJ === _mesAtualSPPJ() ? (c.acessosMesPJ || 0) : 0);
+      setText('pjdAcessosTotal', c.totalAcessosPJ || 0);
+
+      const btnComp = document.getElementById('pjdComprovante');
+      const dAceite = _dataTsPJ(c.lgpdAceiteDataPJ);
+      if (c.lgpdAceitePJ) {
+        setText('pjdLGPD', dAceite
+          ? `✅ ${dAceite.toLocaleDateString('pt-BR')} às ${dAceite.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+          : '✅ Aceito (data não registrada)');
+        btnComp.style.display = '';
+        btnComp.onclick = () => gerarComprovanteLGPDPJ(uid);
+      } else {
+        setText('pjdLGPD', '⚠️ Pendente');
+        btnComp.style.display = 'none';
+      }
+      document.getElementById('pjdVerDashboard').onclick = () => { window.location.href = `notas-pj.html?viewAs=${encodeURIComponent(uid)}`; };
+
+      const usoEl = document.getElementById('pjdUso');
+      usoEl.textContent = 'Carregando…';
+      ['pjdSaldoCaixa', 'pjdReservaMinima', 'pjdEquipe'].forEach(id => setText(id, '…'));
+      try {
+        const e = await getEngajamentoPJ(uid);
+        if (_pjEmDetalhe !== uid) return; // abriu outra conta enquanto carregava
+        const u = e.uso;
+        const linhas = [
+          ['Notas fiscais', u.notas],
+          ['Recebimentos confirmados', u.recebimentosConfirmados],
+          ['Contas a pagar', u.despesas],
+          ['Cartões', u.cartoes],
+          ['Reservas', u.reservas],
+          ['Outras entradas', u.outrasEntradas],
+          ['Leads no CRM', u.leadsCrm],
+        ].map(([rotulo, n]) => `<div>${rotulo}: <strong style="color:var(--white)">${n}</strong></div>`).join('')
+          + `<div>Pró-labore: <strong style="color:var(--white)">${u.proLabore ? 'usado' : 'não usado'}</strong></div>`;
+
+        const nuncaUsou = [
+          [u.notas > 0, 'Notas fiscais'],
+          [u.recebimentosConfirmados > 0, 'Recebimentos'],
+          [u.despesas > 0, 'Contas a pagar'],
+          [u.reservas > 0, 'Reservas'],
+          [u.proLabore, 'Pró-labore'],
+          [!!e.caixa.saldoAtualizadoEm, 'Saldo de caixa'],
+        ].filter(([usou]) => !usou).map(([, rotulo]) => rotulo);
+
+        usoEl.innerHTML = linhas + (nuncaUsou.length
+          ? `<div style="color:#f59e0b;margin-top:6px">Nunca usou: ${nuncaUsou.join(', ')}</div>`
+          : '<div style="color:var(--positive);margin-top:6px">✓ usou todas as telas-chave</div>');
+
+        setText('pjdSaldoCaixa', formatarUltimoAcesso(e.caixa.saldoAtualizadoEm));
+        setText('pjdReservaMinima', e.caixa.reservaMinimaDefinida ? 'Definida' : 'Não definida');
+        setText('pjdEquipe', e.equipe.ativos
+          ? `${e.equipe.ativos} ${e.equipe.ativos === 1 ? 'pessoa' : 'pessoas'} · último acesso ${formatarUltimoAcesso(e.equipe.ultimoAcesso)}`
+          : 'Sem equipe');
+      } catch (err) {
+        if (_pjEmDetalhe !== uid) return;
+        usoEl.textContent = `Não foi possível carregar: ${msgErro(err)}`;
+        ['pjdSaldoCaixa', 'pjdReservaMinima', 'pjdEquipe'].forEach(id => setText(id, '—'));
+      }
+    }
+
+    document.getElementById('btnVoltarPJ').addEventListener('click', () => {
+      _pjEmDetalhe = null;
+      document.getElementById('view-pj-detalhe').classList.remove('ativo');
+      document.getElementById('view-pj').classList.add('ativo');
+    });
 
     async function carregarNotionCRM(uid) {
       const el = document.getElementById('detNotionConteudo');

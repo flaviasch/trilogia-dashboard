@@ -9279,6 +9279,47 @@ exports.getContasPJTodas = onCall({}, async (request) => {
   }));
 });
 
+/**
+ * Engajamento de uma conta PJ para o detalhe no admin (28/11/2026). Só admin.
+ * O PJ não conta eventos de uso, então o uso sai dos próprios dados da
+ * empresa: quantos lançamentos ela tem em cada tela. Só contagens, nenhum
+ * valor financeiro nem nome de cliente sai daqui.
+ */
+exports.getEngajamentoPJ = onCall({}, async (request) => {
+  requireAdmin(request);
+  const { uid } = request.data || {};
+  if (!uid || typeof uid !== 'string') throw new HttpsError('invalid-argument', 'uid é obrigatório.');
+  const contaRef = db.collection('contasPJ').doc(uid);
+  const contaSnap = await contaRef.get();
+  if (!contaSnap.exists) throw new HttpsError('not-found', 'Conta PJ não encontrada.');
+  const conta = contaSnap.data();
+
+  const contar = async (nome) => (await db.collection(nome).where('uid', '==', uid).count().get()).data().count;
+  const [notas, despesas, cartoes, reservas, leadsCrm, outrasEntradas, recebSnap, proLabore, equipeSnap] = await Promise.all([
+    contar('notasEmitidas'), contar('despesasPJ'), contar('cartoesPJ'), contar('reservasPJ'),
+    contar('crmLeadsPJ'), contar('outrasEntradasPJ'),
+    db.collectionGroup('recebimentos').where('uid', '==', uid).select('dataRecebimento').get(),
+    db.collection('proLaborePJ').doc(uid).get(),
+    contaRef.collection('usuariosSecundarios').get(),
+  ]);
+
+  return {
+    uso: {
+      notas, despesas, cartoes, reservas, leadsCrm, outrasEntradas,
+      recebimentosConfirmados: recebSnap.docs.filter(d => d.get('dataRecebimento')).length,
+      proLabore: proLabore.exists,
+    },
+    caixa: {
+      saldoAtualizadoEm: conta.saldoCaixaAtualizadoEm || null,
+      reservaMinimaDefinida: Number(conta.reservaMinimaCaixa) > 0,
+    },
+    equipe: {
+      ativos: equipeSnap.docs.filter(d => d.get('ativo') === true).length,
+      ultimoAcesso: conta.ultimoAcessoEquipePJ || null,
+    },
+  };
+});
+
 // ─── Fluxo de Caixa PJ (fatia 2) ───────────────────────────────────────────
 // Saldo projetado: entradas de recebimentos (reais na dataRecebimento, ou
 // projetadas na dataPrevista enquanto não confirmado) menos saídas de

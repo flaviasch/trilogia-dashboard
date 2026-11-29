@@ -835,6 +835,11 @@ export async function getContasPJTodas() {
   return adminCall('getContasPJTodas')({});
 }
 
+// Admin-only: engajamento de uma conta PJ (acessos e uso por tela), 28/11/2026.
+export async function getEngajamentoPJ(uid) {
+  return adminCall('getEngajamentoPJ')({ uid });
+}
+
 // ─── LGPD — PJ (29/07/2026, Fase Venda) ───────────────────────────────────────
 // Registro de acesso ao Dashboard PJ (28/11/2026). O servidor usa o uid logado.
 export async function registrarAcessoPJ() {
