@@ -127,6 +127,12 @@
     /* ─── Views ─────────────────────────────── */
     .view { display: none; }
     .view.ativo { display: block; }
+    /* Aba PJ mais larga que o resto do admin, para a tabela caber sem rolar (29/11/2026). */
+    #view-pj {
+      width: min(1440px, calc(100vw - 48px));
+      margin-left: calc(50% - min(720px, calc(50vw - 24px)));
+    }
+    #tabelaPJTable .td-fin.nome { min-width: 180px; }
 
     /* ─── Page header ───────────────────────── */
     .page-header {
@@ -3763,7 +3769,7 @@
           <td class="td-fin">${REGIME_LABEL_PJ[c.regime] || c.regime || '—'}</td>
           <td class="td-fin">${formatarUltimoAcesso(c.ultimoAcessoPJ)}</td>
           <td class="td-fin" style="text-align:center">${c.ativo === false ? '<span class="badge-vencido">Inativa</span>' : '<span class="badge-pago">Ativa</span>'}</td>
-          <td class="td-fin" style="text-align:center;white-space:nowrap">
+          <td class="td-fin" style="text-align:right;white-space:nowrap">
             <button class="btn-acao" style="padding:5px 12px;font-size:12px" data-ver-pj="${c.uid}">Ver dashboard PJ</button>
             <button class="btn-acao btn-secundario" style="padding:5px 12px;font-size:12px;margin-left:6px" data-editar-pj="${c.uid}">✎ Editar</button>
             ${c.lgpdAceitePJ ? `<button class="btn-acao btn-secundario" style="padding:5px 12px;font-size:12px;margin-left:6px" data-comprovante-pj="${c.uid}">📄 Comprovante</button>` : ''}
