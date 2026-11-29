@@ -36,10 +36,10 @@ const sZapiClient = defineSecret('ZAPI_CLIENT_TOKEN');
 const sZapiWebhookTokenCRM = defineSecret('ZAPI_WEBHOOK_TOKEN_CRM'); // zapiWebhookCRM
 const sAnthropic  = defineSecret('ANTHROPIC_API_KEY'); // categorizarExtratoIA — substitui o Custom GPT do Raio-X
 const sSmokeToken = defineSecret('SMOKE_TEST_TOKEN'); // smokeTestAlerta — token compartilhado com scripts/smoke-test.js
-// WhatsApp Cloud API da Meta (WHATSAPP_CLOUD_SPEC.md). Token e Phone Number ID só
-// entram no envio (fase 4); o webhook usa App Secret e Verify Token.
-const sWhatsappToken      = defineSecret('WHATSAPP_TOKEN');
-const sWhatsappPhoneId    = defineSecret('WHATSAPP_PHONE_NUMBER_ID');
+// WhatsApp Cloud API da Meta (WHATSAPP_CLOUD_SPEC.md). O webhook usa App Secret e
+// Verify Token. WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID entram na fase 4 (envio):
+// só declarar aqui depois de gravados no Firebase, senão QUALQUER deploy de
+// functions falha ("no value for the secret").
 const sWhatsappAppSecret  = defineSecret('WHATSAPP_APP_SECRET');
 const sWhatsappVerifyTok  = defineSecret('WHATSAPP_VERIFY_TOKEN');
 
