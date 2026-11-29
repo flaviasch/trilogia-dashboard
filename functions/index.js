@@ -36,6 +36,12 @@ const sZapiClient = defineSecret('ZAPI_CLIENT_TOKEN');
 const sZapiWebhookTokenCRM = defineSecret('ZAPI_WEBHOOK_TOKEN_CRM'); // zapiWebhookCRM
 const sAnthropic  = defineSecret('ANTHROPIC_API_KEY'); // categorizarExtratoIA — substitui o Custom GPT do Raio-X
 const sSmokeToken = defineSecret('SMOKE_TEST_TOKEN'); // smokeTestAlerta — token compartilhado com scripts/smoke-test.js
+// WhatsApp Cloud API da Meta (WHATSAPP_CLOUD_SPEC.md). Token e Phone Number ID só
+// entram no envio (fase 4); o webhook usa App Secret e Verify Token.
+const sWhatsappToken      = defineSecret('WHATSAPP_TOKEN');
+const sWhatsappPhoneId    = defineSecret('WHATSAPP_PHONE_NUMBER_ID');
+const sWhatsappAppSecret  = defineSecret('WHATSAPP_APP_SECRET');
+const sWhatsappVerifyTok  = defineSecret('WHATSAPP_VERIFY_TOKEN');
 
 const { requireAuth, requireAdmin, requireSelfOrAdmin, getSheetId, requireContaPJAccess, requireSelfOrPartner } = require('./lib/auth');
 const { SheetsClient }    = require('./lib/sheets');
@@ -101,6 +107,7 @@ const {
 } = require('./lib/mailer');
 const fechamentoLib = require('./lib/fechamento');
 const trilogiaLib   = require('./lib/trilogia');
+const whatsappCloud = require('./lib/whatsappCloud');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -14804,6 +14811,180 @@ exports.getReservasCasal = onCall({ secrets: SECRETS_SHEETS }, async (request) =
   ]);
   const marcar = (uid) => (r) => ({ ...r, _deQuem: uid === auth.uid ? 'eu' : 'parceiro' });
   return [...resA.map(marcar(uidA)), ...resB.map(marcar(uidB))];
+});
+
+// ─── WHATSAPP CLOUD API (WHATSAPP_CLOUD_SPEC.md, fases 2 e 3) ─────────────────
+//
+// Chave liga/desliga em config/whatsapp, no mesmo padrão do fechamento:
+//   { modo: 'off' }                                    → nenhum envio
+//   { modo: 'teste', telefonesTeste: ['11987654321'] } → só para esses números
+//   { modo: 'on' }                                     → para quem tem whatsappOptIn
+// Sem o documento, fica desligado. Nesta fatia só existe a leitura: nada envia.
+
+async function _lerCfgWhatsapp() {
+  try {
+    const snap = await db.collection('config').doc('whatsapp').get();
+    const c = snap.exists ? (snap.data() || {}) : {};
+    const modo = ['off', 'teste', 'on'].includes(c.modo) ? c.modo : 'off';
+    const telefonesTeste = (Array.isArray(c.telefonesTeste) ? c.telefonesTeste : [])
+      .map(t => whatsappCloud.normalizarTelefone(t)).filter(Boolean);
+    return { modo, telefonesTeste };
+  } catch (err) {
+    console.warn('[whatsapp] Falha ao ler config, seguindo desligado:', err.message);
+    return { modo: 'off', telefonesTeste: [] };
+  }
+}
+
+/** Se a config permite enviar para este telefone. O opt-in da pessoa é checado à parte. */
+function _whatsappPermitido(cfg, telefone) {
+  const tel = whatsappCloud.normalizarTelefone(telefone);
+  if (!cfg || !tel) return false;
+  if (cfg.modo === 'on') return true;
+  if (cfg.modo === 'teste') return (cfg.telefonesTeste || []).includes(tel);
+  return false;
+}
+
+// Ordem dos status de entrega: um "delivered" atrasado não rebaixa um "read".
+const _WA_ORDEM_STATUS = { sent: 1, delivered: 2, read: 3, played: 3, failed: 9 };
+
+const _waHash = (s) => require('crypto').createHash('sha256').update(String(s)).digest('hex').slice(0, 40);
+const _waDocId = (id) => String(id).replace(/[\/.#\[\]]/g, '_').slice(0, 1400);
+
+async function _waGravarStatus(st) {
+  const ref = db.collection('whatsapp_envios').doc(_waDocId(st.id));
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const atual = snap.exists ? snap.data() : null;
+    const ordemAtual = atual ? (_WA_ORDEM_STATUS[atual.status] || 0) : 0;
+    const ordemNova = _WA_ORDEM_STATUS[st.status] || 0;
+    const quando = st.timestamp ? admin.firestore.Timestamp.fromMillis(st.timestamp) : admin.firestore.FieldValue.serverTimestamp();
+    const agoraTs = admin.firestore.FieldValue.serverTimestamp();
+    if (!atual) {
+      // uid e template são gravados por quem envia (fase 4). Status de um envio
+      // que o Dashboard não registrou fica com uid/template nulos.
+      tx.set(ref, {
+        uid: null, template: null, idMensagem: st.id, status: st.status,
+        erro: st.erro || null, statusEm: { [st.status]: quando },
+        criadoEm: agoraTs, atualizadoEm: agoraTs,
+      });
+      return;
+    }
+    const upd = { idMensagem: st.id, [`statusEm.${st.status}`]: quando, atualizadoEm: agoraTs };
+    if (ordemNova >= ordemAtual) upd.status = st.status;
+    if (st.erro) upd.erro = st.erro;
+    tx.update(ref, upd);
+  });
+  if (st.status === 'failed') {
+    console.warn(`[whatsappWebhook] Falha de entrega para ${whatsappCloud.mascararTelefone(st.destinatario)}: código ${st.erro && st.erro.codigo}`);
+  }
+}
+
+async function _waTratarMensagem(msg) {
+  const telMask = whatsappCloud.mascararTelefone(msg.de);
+  if (!msg.de) {
+    console.log(`[whatsappWebhook] Mensagem de número fora do padrão BR (tipo ${msg.tipo}), ignorada.`);
+    return;
+  }
+  try {
+    await checkRateLimit(_waHash(msg.de), 'whatsappWebhook', 20, 60_000);
+  } catch (e) {
+    console.warn(`[whatsappWebhook] Rate limit atingido para ${telMask}.`);
+    return;
+  }
+
+  if (!whatsappCloud.ehOptOut(msg.texto)) {
+    // v1: só registra e ignora (registro de despesas por mensagem é a fase 5).
+    console.log(`[whatsappWebhook] Mensagem recebida de ${telMask} (tipo ${msg.tipo}), ignorada.`);
+    return;
+  }
+
+  // Localiza a mentorada pelo telefone normalizado. Poucas contas: varre só o
+  // campo telefone (o número é gravado em formatos variados pelo admin).
+  const snap = await db.collection('mentoradas').select('telefone', 'whatsappTelefone').get();
+  const alvos = snap.docs.filter(d => {
+    const x = d.data() || {};
+    return [x.whatsappTelefone, x.telefone].some(t => t && whatsappCloud.normalizarTelefone(t) === msg.de);
+  });
+  if (!alvos.length) {
+    console.log(`[whatsappWebhook] Opt-out de ${telMask} sem mentorada correspondente, ignorado.`);
+    return;
+  }
+  const batch = db.batch();
+  for (const d of alvos) {
+    batch.update(d.ref, {
+      whatsappOptIn: false,
+      whatsappOptInEm: admin.firestore.FieldValue.serverTimestamp(),
+      whatsappOptInOrigem: 'whatsapp_opt_out',
+    });
+  }
+  await batch.commit();
+  console.log(`[whatsappWebhook] Opt-out registrado para ${telMask} (${alvos.length} conta(s)).`);
+}
+
+/**
+ * Webhook da Cloud API da Meta.
+ * URL: https://southamerica-east1-trilogia-dashboard.cloudfunctions.net/whatsappWebhook
+ *  GET  → verificação (hub.mode, hub.verify_token, hub.challenge).
+ *  POST → assinatura X-Hub-Signature-256 sobre o corpo bruto ANTES de tudo;
+ *         idempotência por evento (whatsappEventosProcessados); status de entrega
+ *         em whatsapp_envios/{id}; mensagens recebidas só tratam opt-out.
+ * Erro de processamento devolve 500 para a Meta reenviar (o marcador do evento
+ * que falhou é apagado; os que deram certo não se repetem).
+ */
+exports.whatsappWebhook = onRequest({ cors: false, secrets: [sWhatsappAppSecret, sWhatsappVerifyTok] }, async (req, res) => {
+  if (req.method === 'GET') {
+    const modo = req.query['hub.mode'];
+    const token = String(req.query['hub.verify_token'] || '');
+    const challenge = String(req.query['hub.challenge'] || '');
+    const esperado = sWhatsappVerifyTok.value() || '';
+    const a = Buffer.from(token), b = Buffer.from(esperado);
+    const tokenOk = esperado.length > 0 && a.length === b.length && require('crypto').timingSafeEqual(a, b);
+    if (modo === 'subscribe' && tokenOk && /^[A-Za-z0-9_-]{1,200}$/.test(challenge)) {
+      res.status(200).type('text/plain').send(challenge);
+    } else {
+      console.warn('[whatsappWebhook] Verificação recusada.');
+      res.status(403).send('Forbidden');
+    }
+    return;
+  }
+  if (req.method !== 'POST') { res.status(405).send('Method Not Allowed'); return; }
+
+  const appSecret = sWhatsappAppSecret.value();
+  if (!appSecret) {
+    console.error('[whatsappWebhook] WHATSAPP_APP_SECRET não configurado.');
+    res.status(500).send('Server misconfigured'); return;
+  }
+  if (!whatsappCloud.verificarAssinatura(req.rawBody, req.get('x-hub-signature-256'), appSecret)) {
+    console.warn('[whatsappWebhook] Requisição rejeitada: assinatura inválida.');
+    res.status(401).send('Unauthorized'); return;
+  }
+
+  const { mensagens, status } = whatsappCloud.lerWebhook(req.body);
+  const eventos = [
+    ...status.map(s => ({ chave: `st_${s.id}_${s.status}`, rodar: () => _waGravarStatus(s), tipo: 'status' })),
+    ...mensagens.map(m => ({ chave: `msg_${m.id}`, rodar: () => _waTratarMensagem(m), tipo: 'mensagem' })),
+  ];
+
+  let falhou = false;
+  for (const ev of eventos) {
+    const marcador = db.collection('whatsappEventosProcessados').doc(_waHash(ev.chave));
+    try {
+      await marcador.create({ tipo: ev.tipo, processadoEm: admin.firestore.FieldValue.serverTimestamp() });
+    } catch (err) {
+      if (err && (err.code === 6 || /already exists/i.test(err.message || ''))) continue; // duplicado
+      console.error(`[whatsappWebhook] Falha ao marcar evento (${ev.tipo}):`, err.message);
+      falhou = true; continue;
+    }
+    try {
+      await ev.rodar();
+    } catch (err) {
+      falhou = true;
+      console.error(`[whatsappWebhook] Falha ao processar evento (${ev.tipo}):`, err.message);
+      errors.report(new Error(`[whatsappWebhook] ${ev.tipo}: ${err.message}`));
+      await marcador.delete().catch(() => {});
+    }
+  }
+  res.status(falhou ? 500 : 200).send(falhou ? 'retry' : 'ok');
 });
 
 /**
