@@ -840,6 +840,16 @@ export async function getEngajamentoPJ(uid) {
   return adminCall('getEngajamentoPJ')({ uid });
 }
 
+// Admin-only: prévia dos e-mails mensais PJ (tipo 'fechamento' ou 'inicio'), 30/11/2026.
+export async function previewMensalPJ(uid, mes, ano, tipo, enviar = false) {
+  return adminCall('previewMensalPJ')({ uid, mes, ano, tipo, enviar });
+}
+
+// Admin-only: pedido de saída dos e-mails mensais PJ, 30/11/2026.
+export async function definirEmailsMensaisPJ(uid, receber) {
+  return adminCall('definirEmailsMensaisPJ')({ uid, receber });
+}
+
 // ─── LGPD — PJ (29/07/2026, Fase Venda) ───────────────────────────────────────
 // Registro de acesso ao Dashboard PJ (28/11/2026). O servidor usa o uid logado.
 export async function registrarAcessoPJ() {

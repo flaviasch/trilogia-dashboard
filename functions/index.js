@@ -50,6 +50,7 @@ const { requireAuth, requireAdmin, requireSelfOrAdmin, getSheetId, requireContaP
 const { SheetsClient }    = require('./lib/sheets');
 const { provisionar, deletePlanilha } = require('./lib/provisionar');
 const { MailerLiteClient } = require('./lib/mailerlite');
+const fechamentoPJ = require('./lib/fechamentoPJ');
 const { ZApiClient }       = require('./lib/zapi');
 const { calcularAgregadosOrcamento } = require('./lib/orcamento-calc-shared');
 const {
@@ -61,6 +62,9 @@ const {
   emailLembretePlanejamento,
   emailOnboardingParado,
   emailCaixaBaixoPJ,
+  emailFechamentoPJ,
+  emailMesVazioPJ,
+  emailInicioMesPJ,
   emailAniversarioDia,
   emailAniversarioAtiva,
   emailAniversarioInativa,
@@ -8107,8 +8111,16 @@ exports.getContasPagarPendentesPJ = onCall({}, async (request) => {
   requireSelfOrAdmin(request, uid);
   if (!Number.isInteger(mes) || mes < 1 || mes > 12) throw new HttpsError('invalid-argument', 'mes inválido.');
   if (!Number.isInteger(ano) || ano < 2020 || ano > 2100) throw new HttpsError('invalid-argument', 'ano inválido.');
+  return _contasPagarPendentesPJ(uid, mes, ano);
+});
+
+/**
+ * Contas a Pagar PJ do mês (pendentes, vencidos, faturas fechadas). Usada pela tela e pelos e-mails mensais PJ.
+ * Extraída do handler em 30/11/2026, sem mudar o cálculo.
+ */
+async function _contasPagarPendentesPJ(uid, mes, ano, agora = new Date()) {
   const prefixoMes = `${ano}-${String(mes).padStart(2, '0')}`;
-  const hoje = new Date();
+  const hoje = agora;
   const hojeMes = hoje.getMonth() + 1, hojeAno = hoje.getFullYear();
 
   const despesasSnap = await db.collection('despesasPJ').where('uid', '==', uid).where('ativo', '==', true).get();
@@ -8247,7 +8259,7 @@ exports.getContasPagarPendentesPJ = onCall({}, async (request) => {
     },
     pendentes,
   };
-});
+}
 
 // ─── Cartões de crédito PJ ──────────────────────────────────────────────────
 // Mesma lógica de fatura do PF (cadastro de cartões, sugerirFatura, estado de
@@ -9433,6 +9445,14 @@ exports.getFluxoCaixaPJ = onCall({}, async (request) => {
   requireSelfOrAdmin(request, uid);
   if (!Number.isInteger(mes) || mes < 1 || mes > 12) throw new HttpsError('invalid-argument', 'mes inválido.');
   if (!Number.isInteger(ano) || ano < 2020 || ano > 2100) throw new HttpsError('invalid-argument', 'ano inválido.');
+  return _fluxoCaixaPJ(uid, mes, ano);
+});
+
+/**
+ * Fluxo de Caixa PJ do mês. Usada pela tela e pelos e-mails mensais PJ.
+ * Extraída do handler em 30/11/2026, sem mudar o cálculo.
+ */
+async function _fluxoCaixaPJ(uid, mes, ano, agora = new Date()) {
   const prefixoMes = `${ano}-${String(mes).padStart(2, '0')}`;
 
   const contaSnap = await db.collection('contasPJ').doc(uid).get();
@@ -9528,7 +9548,7 @@ exports.getFluxoCaixaPJ = onCall({}, async (request) => {
       movs.push({
         data: m.data, tipo: m.tipo === 'aporte' ? 'saida' : 'entrada',
         descricao: `${m.tipo === 'aporte' ? 'Aplicação em investimento' : 'Resgate de investimento'} — ${m.nomeReserva}`,
-        valor: m.valor, confirmado: true,
+        valor: m.valor, confirmado: true, origem: 'reserva',
       });
     });
 
@@ -9602,7 +9622,7 @@ exports.getFluxoCaixaPJ = onCall({}, async (request) => {
     pmrEfetivo,
     pmrCalculado: pmrCalculado !== null,
   };
-});
+}
 
 // ─── DRE Simplificado + Ponto de Equilíbrio (27/07/2026) ──────────────────────
 // Retomado do desenho fechado em 02-estrutura/RESULTADO-dossie.md. DRE é
@@ -9788,8 +9808,16 @@ exports.getPontoEquilibrioPJ = onCall({}, async (request) => {
   requireSelfOrAdmin(request, uid);
   if (!Number.isInteger(mes) || mes < 1 || mes > 12) throw new HttpsError('invalid-argument', 'mes inválido.');
   if (!Number.isInteger(ano) || ano < 2020 || ano > 2100) throw new HttpsError('invalid-argument', 'ano inválido.');
+  return _pontoEquilibrioPJ(uid, mes, ano);
+});
 
-  const _hoje = new Date();
+/**
+ * Ponto de equilíbrio PJ com a configuração atual. Usada pela tela e pelos e-mails mensais PJ.
+ * Extraída do handler em 30/11/2026, sem mudar o cálculo.
+ */
+async function _pontoEquilibrioPJ(uid, mes, ano, agora = new Date()) {
+
+  const _hoje = agora;
   const _mesHoje = _hoje.getMonth() + 1, _anoHoje = _hoje.getFullYear();
   const tribSnap = await db.collection('tributosConfig')
     .where('uid', '==', uid).where('ativo', '==', true).where('periodicidade', '==', 'mensal').get();
@@ -9844,7 +9872,7 @@ exports.getPontoEquilibrioPJ = onCall({}, async (request) => {
   }
   const faturamentoMinimo = (despesasFixas + despesasFixasAjusteManual + tributosFixosMensais + retiradaMinima) / (1 - percentualTotal / 100);
   return { ...base, custoCartaoPercentual: CUSTO_CARTAO_PERCENTUAL_PJ, faturamentoMinimo: arredonda(faturamentoMinimo), erro: null };
-});
+}
 
 exports.salvarRetiradaMinimaPJ = onCall({}, async (request) => {
   const { uid, valor } = request.data;
@@ -10965,8 +10993,16 @@ exports.getRecebimentosPendentesPJ = onCall({}, async (request) => {
   await requireContaPJAccess(db, request, uid, 'recebimentos');
   if (!Number.isInteger(mes) || mes < 1 || mes > 12) throw new HttpsError('invalid-argument', 'mes inválido.');
   if (!Number.isInteger(ano) || ano < 2020 || ano > 2100) throw new HttpsError('invalid-argument', 'ano inválido.');
+  return _recebimentosPendentesPJ(uid, mes, ano);
+});
+
+/**
+ * Contas a Receber PJ (pendentes e KPIs do mês). Usada pela tela e pelos e-mails mensais PJ.
+ * Extraída do handler em 30/11/2026, sem mudar o cálculo.
+ */
+async function _recebimentosPendentesPJ(uid, mes, ano, agora = new Date()) {
   const prefixoMes = `${ano}-${String(mes).padStart(2, '0')}`;
-  const hoje = new Date().toISOString().slice(0, 10);
+  const hoje = agora.toISOString().slice(0, 10);
 
   // Mesmo padrão de getFluxoCaixaPJ/_calcularPMR: filtra só por uid no
   // Firestore (já coberto pelo fieldOverride de collectionGroup criado na
@@ -11012,7 +11048,7 @@ exports.getRecebimentosPendentesPJ = onCall({}, async (request) => {
     },
     pendentes,
   };
-});
+}
 
 // Bootstrap de conta de teste PJ é feito via script (scripts/criar-conta-pj-teste.js),
 // mesmo padrão de criar-perfil-admin.js — não precisa de Cloud Function pra
@@ -11865,8 +11901,234 @@ async function _destinatariaTitularPJ(uid, conta) {
     throw e; // falha transitória: quem chama registra e segue para a próxima conta
   }
   if (user.disabled || !user.email) return null;
-  return { uid, email: user.email, nome: (user.displayName || '').trim() || 'empresária' };
+  const nomeAuth = (user.displayName || '').trim();
+  return { uid, email: user.email, nome: nomeAuth || 'empresária', primeiroNome: nomeAuth.split(/\s+/)[0] || '' };
 }
+
+// ─── E-MAILS MENSAIS PJ: lembrete do dia 1 e fechamento do dia 5 ────────────
+// Desenho aprovado em 30/11/2026 (dashboard-pj/EMAIL-fechamento-mensal-pj.md).
+// Números das mesmas peças das telas (_calcularDRESimplificado,
+// _contasPagarPendentesPJ, _recebimentosPendentesPJ, _fluxoCaixaPJ,
+// _pontoEquilibrioPJ), regras em lib/fechamentoPJ.js, HTML em lib/mailer.js.
+// Liberação em config/fechamentoPJ: { modo: 'off'|'teste'|'on', emailsTeste: [] }.
+// Sem o documento, fica desligado. Desligar na hora: modo 'off'.
+// Pedido de saída: contasPJ.emailsMensaisOff = true (botão no detalhe PJ do admin).
+
+async function _lerCfgMensalPJ() {
+  try {
+    const snap = await db.collection('config').doc('fechamentoPJ').get();
+    return snap.exists ? (snap.data() || {}) : {};
+  } catch (err) {
+    console.warn('[mensalPJ] Falha ao ler config, seguindo desligado:', err.message);
+    return {};
+  }
+}
+
+function _liberadoMensalPJ(cfg, email) {
+  if (cfg.modo === 'on') return true;
+  if (cfg.modo === 'teste') {
+    const lista = Array.isArray(cfg.emailsTeste) ? cfg.emailsTeste.map(e => String(e).trim().toLowerCase()) : [];
+    return lista.includes(String(email || '').trim().toLowerCase());
+  }
+  return false;
+}
+
+/** Dia e mês de hoje em São Paulo. */
+function _hojeSPPJ(agora) {
+  const [ano, mes, dia] = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(agora).split('-').map(Number);
+  return { dia, mes, ano };
+}
+
+const _somaPJ = (lista, campo) => Math.round(lista.reduce((s, x) => s + (Number(x[campo]) || 0), 0) * 100) / 100;
+const _contaPJ = (lista, campo) => ({ n: lista.length, total: _somaPJ(lista, campo) });
+
+/**
+ * Junta tudo que os dois e-mails mensais precisam, para o mês fechado
+ * (mes, ano), olhando as pendências na data `agora`. Só leitura.
+ */
+async function _dadosMensaisPJ(uid, conta, mes, ano, agora) {
+  const prefixo = `${ano}-${String(mes).padStart(2, '0')}`;
+  const hoje = _hojeSPPJ(agora);
+  const hojeISO = agora.toISOString().slice(0, 10);
+  const prefixoAtual = `${hoje.ano}-${String(hoje.mes).padStart(2, '0')}`;
+  const canceladas = _ocorrenciasCanceladasPJ(uid);
+
+  const historicoMeses = [];
+  for (let i = 1; i <= 6; i++) {
+    const d = new Date(ano, mes - 1 - i, 1);
+    historicoMeses.push({ mes: d.getMonth() + 1, ano: d.getFullYear() });
+  }
+
+  const [tribSnap, resultado, historicoDRE, fluxo, pagarFechado, pagarAtual, receber, impSnap, pe] = await Promise.all([
+    db.collection('tributosConfig').where('uid', '==', uid).get(),
+    _calcularDRESimplificado(uid, mes, ano, canceladas),
+    Promise.all(historicoMeses.map(h => _calcularDRESimplificado(uid, h.mes, h.ano, canceladas))),
+    _fluxoCaixaPJ(uid, mes, ano, agora),
+    _contasPagarPendentesPJ(uid, mes, ano, agora),
+    _contasPagarPendentesPJ(uid, hoje.mes, hoje.ano, agora),
+    _recebimentosPendentesPJ(uid, mes, ano, agora),
+    db.collection('impostosPrevistos').where('uid', '==', uid).get(),
+    _pontoEquilibrioPJ(uid, mes, ano, agora),
+  ]);
+
+  const temTributo = tribSnap.docs.some(d => d.data().ativo !== false);
+  const confirmados = fluxo.movimentos.filter(m => m.confirmado);
+  const temMovimento = resultado.receitaBruta > 0 || resultado.despesasOperacionais > 0
+    || fluxo.movimentos.some(m => m.tipo === 'entrada' && m.origem !== 'reserva');
+  const movMesDRE = r => r.receitaBruta > 0 || r.despesasOperacionais > 0;
+  const historico = historicoDRE.map(r => ({ temMovimento: movMesDRE(r), lucro: r.lucroLiquido }));
+
+  const impostos = impSnap.docs.map(d => d.data()).filter(i => !i.referenciaTrimestral && !i.pago && i.vencimento);
+  const contasVencidas = pagarAtual.pendentes.filter(p => p.vencido);
+  const recebVencidos = receber.pendentes.filter(p => p.vencido);
+  const aplicado = _somaPJ(confirmados.filter(m => m.origem === 'reserva' && m.tipo === 'saida'), 'valor');
+  const resgatado = _somaPJ(confirmados.filter(m => m.origem === 'reserva' && m.tipo === 'entrada'), 'valor');
+  const informadoEm = conta.saldoCaixaAtualizadoEm?.toDate ? conta.saldoCaixaAtualizadoEm.toDate() : null;
+
+  return {
+    mes, ano, agora, temTributo, temMovimento, resultado,
+    anterior: historico[0],
+    historico,
+    caixa: {
+      entrou: _somaPJ(confirmados.filter(m => m.tipo === 'entrada' && m.origem !== 'reserva'), 'valor'),
+      saiu: _somaPJ(confirmados.filter(m => m.tipo === 'saida' && m.origem !== 'reserva'), 'valor'),
+      guardado: Math.max(0, Math.round((aplicado - resgatado) * 100) / 100),
+      saldo: typeof conta.saldoCaixaAtual === 'number' ? conta.saldoCaixaAtual : null,
+      informadoEm: typeof conta.saldoCaixaAtual === 'number' ? informadoEm : null,
+      minimo: typeof conta.reservaMinimaCaixa === 'number' ? conta.reservaMinimaCaixa : 0,
+    },
+    // Vencido = data anterior a hoje. Cartão entra pela fatura e ocorrência
+    // cancelada já sai em _contasPagarPendentesPJ.
+    pendencias: {
+      impostos: _contaPJ(impostos.filter(i => i.vencimento < hojeISO), 'valor'),
+      contas: _contaPJ(contasVencidas, 'valor'),
+      recebimentos: _contaPJ(recebVencidos, 'valorLiquido'),
+    },
+    // Vence no mês atual, sem repetir o que já está vencido.
+    venceNoMes: {
+      pagar: _somaPJ(pagarAtual.pendentes.filter(p => !p.vencido && (p.dataVencimento || '').startsWith(prefixoAtual)), 'valor')
+        + _somaPJ(impostos.filter(i => i.vencimento >= hojeISO && i.vencimento.startsWith(prefixoAtual)), 'valor'),
+      receber: _somaPJ(receber.pendentes.filter(p => !p.vencido && (p.dataPrevista || '').startsWith(prefixoAtual)), 'valorLiquido'),
+    },
+    pontoEquilibrio: pe,
+    // Itens "de {mês}" para o lembrete do dia 1.
+    doMes: {
+      recebimentos: _contaPJ(receber.pendentes.filter(p => (p.dataPrevista || '').startsWith(prefixo)), 'valorLiquido'),
+      contas: _contaPJ(pagarFechado.pendentes.filter(p => p.mesAno === prefixo), 'valor'),
+      impostos: _contaPJ(impostos.filter(i => i.vencimento.startsWith(prefixo)), 'valor'),
+    },
+  };
+}
+
+/** Monta assunto e HTML de um dos e-mails mensais. tipo: 'fechamento' | 'inicio'. */
+async function _montarEmailMensalPJ(tipo, uid, conta, dest, mes, ano, agora) {
+  const x = await _dadosMensaisPJ(uid, conta, mes, ano, agora);
+  // Nome da empresa vai no assunto: sem quebra de linha nem caractere de controle.
+  const empresa = String(conta.nomeEmpresa || 'sua empresa').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 150) || 'sua empresa';
+  const mesNome = fechamentoPJ.nomeMes(mes);
+  if (tipo === 'inicio') {
+    const lista = fechamentoPJ.listaInicioMesPJ({
+      mes, temMovimento: x.temMovimento, temTributo: x.temTributo,
+      recebimentos: x.doMes.recebimentos, contas: x.doMes.contas, impostos: x.doMes.impostos,
+      situacaoSaldo: fechamentoPJ.situacaoSaldo(x.caixa.informadoEm, agora),
+    });
+    return { assunto: `${empresa}: confira ${mesNome} até o dia 4`, html: emailInicioMesPJ({ primeiroNome: dest.primeiroNome, mesNome, lista }) };
+  }
+  if (!x.temMovimento) {
+    return { assunto: `${empresa}: ${mesNome} ficou sem lançamentos`, html: emailMesVazioPJ({ empresa, primeiroNome: dest.primeiroNome, mesNome }) };
+  }
+  const d = fechamentoPJ.montarDadosFechamentoPJ({ ...x, empresa, primeiroNome: dest.primeiroNome });
+  return { assunto: `Fechamento de ${mesNome}: ${empresa}`, html: emailFechamentoPJ(d), prioridade: d.prioridade.regra };
+}
+
+/** Envio para todas as titulares liberadas. Erro numa conta não para as outras. */
+async function _enviarMensalPJ(tipo, nomeFuncao) {
+  const cfg = await _lerCfgMensalPJ();
+  if (cfg.modo !== 'on' && cfg.modo !== 'teste') { console.log(`[${nomeFuncao}] desligado (config/fechamentoPJ).`); return; }
+  const agora = new Date();
+  const hoje = _hojeSPPJ(agora);
+  const ant = fechamentoPJ.mesAnterior(hoje.mes, hoje.ano);
+  const contasSnap = await db.collection('contasPJ').get();
+  let enviados = 0;
+  for (const contaDoc of contasSnap.docs) {
+    const uid = contaDoc.id;
+    const conta = contaDoc.data();
+    if (conta.emailsMensaisOff === true) continue;
+    try {
+      const dest = await _destinatariaTitularPJ(uid, conta);
+      if (!dest || !_liberadoMensalPJ(cfg, dest.email)) continue;
+      const { assunto, html } = await _montarEmailMensalPJ(tipo, uid, conta, dest, ant.mes, ant.ano, agora);
+      await sendEmail({ to: dest.email, subject: assunto, html });
+      enviados++;
+    } catch (err) {
+      console.error(`[${nomeFuncao}] erro na conta ${uid}:`, err.message);
+    }
+  }
+  console.log(`[${nomeFuncao}] ${enviados} enviado(s), modo ${cfg.modo}.`);
+}
+
+// Lembrete do dia 1, às 8h. Em janeiro vai no dia 2 (Ano Novo, decisão de
+// 30/11/2026): o agendamento roda nos dias 1 e 2 e ehDiaDoLembretePJ escolhe.
+exports.notifInicioMesPJ = onSchedule(
+  { schedule: '0 8 1,2 * *', timeZone: 'America/Sao_Paulo', secrets: SECRETS_EMAIL },
+  comMonitoramento('notifInicioMesPJ', async () => {
+    const h = _hojeSPPJ(new Date());
+    if (!fechamentoPJ.ehDiaDoLembretePJ(h.dia, h.mes)) return;
+    if (await jaExecutouHoje('notifInicioMesPJ')) return;
+    await _enviarMensalPJ('inicio', 'notifInicioMesPJ');
+    await marcarEnviado('notifInicioMesPJ');
+  }));
+
+// Fechamento do mês anterior, dia 5 às 8h.
+exports.notifFechamentoPJ = onSchedule(
+  { schedule: '0 8 5 * *', timeZone: 'America/Sao_Paulo', secrets: SECRETS_EMAIL },
+  comMonitoramento('notifFechamentoPJ', async () => {
+    if (await jaExecutouHoje('notifFechamentoPJ')) return;
+    await _enviarMensalPJ('fechamento', 'notifFechamentoPJ');
+    await marcarEnviado('notifFechamentoPJ');
+  }));
+
+/**
+ * Prévia (só admin): monta o e-mail de qualquer conta e mês, sem olhar a
+ * liberação nem o pedido de saída. Com enviar:true, manda só para o e-mail
+ * do admin logado, com [PRÉVIA] no assunto.
+ */
+exports.previewMensalPJ = onCall({ secrets: SECRETS_EMAIL }, async (request) => {
+  requireAdmin(request);
+  const { uid, mes, ano, tipo, enviar } = request.data || {};
+  if (!uid || typeof uid !== 'string') throw new HttpsError('invalid-argument', 'uid é obrigatório.');
+  if (!Number.isInteger(mes) || mes < 1 || mes > 12) throw new HttpsError('invalid-argument', 'mes inválido.');
+  if (!Number.isInteger(ano) || ano < 2020 || ano > 2100) throw new HttpsError('invalid-argument', 'ano inválido.');
+  if (!['fechamento', 'inicio'].includes(tipo)) throw new HttpsError('invalid-argument', "tipo deve ser 'fechamento' ou 'inicio'.");
+  const snap = await db.collection('contasPJ').doc(uid).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Conta PJ não encontrada.');
+  const conta = snap.data();
+  let primeiroNome = '';
+  try { primeiroNome = ((await admin.auth().getUser(uid)).displayName || '').trim().split(/\s+/)[0] || ''; } catch { /* sem nome */ }
+  // A prévia simula o envio no dia certo: lembrete no dia 1 do mês seguinte,
+  // fechamento no dia 5. Pendências e saldo são os de hoje.
+  const agora = new Date();
+  const { assunto, html } = await _montarEmailMensalPJ(tipo, uid, conta, { primeiroNome }, mes, ano, agora);
+  if (enviar === true) {
+    const destino = request.auth?.token?.email;
+    if (!destino) throw new HttpsError('failed-precondition', 'Seu login não tem e-mail para receber a prévia.');
+    await sendEmail({ to: destino, subject: `[PRÉVIA] ${assunto}`, html });
+  }
+  return { ok: true, assunto, html };
+});
+
+/** Pedido de saída dos e-mails mensais PJ (só admin). */
+exports.definirEmailsMensaisPJ = onCall({}, async (request) => {
+  requireAdmin(request);
+  const { uid, receber } = request.data || {};
+  if (!uid || typeof uid !== 'string') throw new HttpsError('invalid-argument', 'uid é obrigatório.');
+  if (typeof receber !== 'boolean') throw new HttpsError('invalid-argument', 'receber deve ser true ou false.');
+  const ref = db.collection('contasPJ').doc(uid);
+  if (!(await ref.get()).exists) throw new HttpsError('not-found', 'Conta PJ não encontrada.');
+  await ref.update({ emailsMensaisOff: !receber, emailsMensaisAlteradoEm: admin.firestore.FieldValue.serverTimestamp() });
+  return { ok: true };
+});
 
 /**
  * Alerta semanal (toda segunda, 08h): saldo de caixa da empresa (PJ) abaixo

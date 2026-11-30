@@ -1910,6 +1910,30 @@
           </div>
         </div>
       </div>
+
+      <!-- E-mails mensais PJ: lembrete do dia 1 e fechamento do dia 5 (30/11/2026) -->
+      <div class="detalhe-card" style="margin-bottom:28px">
+        <div class="card-header-row">
+          <div class="detalhe-card-label">E-mails mensais (dia 1 e fechamento do dia 5)</div>
+        </div>
+        <div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-end;margin-top:6px">
+          <div class="detalhe-card-pair">
+            <span class="label">Recebe</span>
+            <span class="valor" id="pjdMensalStatus">—</span>
+          </div>
+          <button class="btn-acao btn-secundario" id="pjdMensalToggle" style="font-size:12px;padding:6px 14px">—</button>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-left:auto">
+            <select id="pjdPreviaTipo" style="padding:6px 10px;border-radius:6px;background:var(--navy-dark);color:var(--white);border:1px solid var(--border)">
+              <option value="fechamento">Fechamento (dia 5)</option>
+              <option value="inicio">Lembrete (dia 1)</option>
+            </select>
+            <input type="month" id="pjdPreviaMes" style="padding:6px 10px;border-radius:6px;background:var(--navy-dark);color:var(--white);border:1px solid var(--border)">
+            <button class="btn-acao btn-secundario" id="pjdPreviaVer" style="font-size:12px;padding:6px 14px">Ver prévia</button>
+            <button class="btn-acao btn-secundario" id="pjdPreviaEnviar" style="font-size:12px;padding:6px 14px">Enviar prévia para mim</button>
+          </div>
+        </div>
+        <div id="pjdPreviaMsg" style="font-size:11px;color:var(--text-muted);margin-top:8px">A prévia usa as pendências e o saldo de hoje. Quem recebe de fato depende de config/fechamentoPJ.</div>
+      </div>
     </div><!-- /view-pj-detalhe -->
 
     <!-- ─── ABA CONFIGURAÇÕES ──────────────────────────────────────────── -->
@@ -2416,8 +2440,8 @@
              getNotasEmitidas, saveNotaEmitida, deleteNotaEmitida,
              getImpostosPrevistos, editarValorImpostoPrevisto, marcarImpostoPago, deleteImpostoPrevisto,
              getContaPJ, definirAcessoPJ, getContasPJTodas, excluirContaPJ, criarContaPJ, editarContaPJ,
-             getEngajamentoPJ,
-             msgErro } from './js/api.js?v=95';
+             getEngajamentoPJ, previewMensalPJ, definirEmailsMensaisPJ,
+             msgErro } from './js/api.js?v=96';
 
     console.log('%c[admin] ✅ v14 carregado', 'color:#CFAE65;font-weight:bold');
 
@@ -3869,6 +3893,7 @@
         btnComp.style.display = 'none';
       }
       document.getElementById('pjdVerDashboard').onclick = () => { window.location.href = `notas-pj.html?viewAs=${encodeURIComponent(uid)}`; };
+      _configurarMensalPJ(uid, c);
 
       const usoEl = document.getElementById('pjdUso');
       usoEl.textContent = 'Carregando…';
@@ -3911,6 +3936,53 @@
         usoEl.textContent = `Não foi possível carregar: ${msgErro(err)}`;
         ['pjdSaldoCaixa', 'pjdReservaMinima', 'pjdEquipe'].forEach(id => setText(id, '—'));
       }
+    }
+
+    // E-mails mensais PJ (30/11/2026): pedido de saída e prévia.
+    function _configurarMensalPJ(uid, c) {
+      const status = document.getElementById('pjdMensalStatus');
+      const toggle = document.getElementById('pjdMensalToggle');
+      const msg    = document.getElementById('pjdPreviaMsg');
+      const desenhar = (off) => {
+        status.textContent = off ? 'Não (pediu para sair)' : 'Sim';
+        toggle.textContent = off ? 'Voltar a enviar' : 'Parar de enviar';
+      };
+      desenhar(c.emailsMensaisOff === true);
+      toggle.onclick = async () => {
+        const off = c.emailsMensaisOff === true;
+        if (!off && !confirm(`Parar o lembrete do dia 1 e o fechamento do dia 5 para "${c.nomeEmpresa || 'esta conta'}"?`)) return;
+        toggle.disabled = true;
+        try {
+          await definirEmailsMensaisPJ(uid, off);
+          c.emailsMensaisOff = !off;
+          desenhar(c.emailsMensaisOff);
+        } catch (err) { alert(`Não foi possível salvar: ${msgErro(err)}`); }
+        toggle.disabled = false;
+      };
+      // Mês padrão da prévia: o mês passado.
+      const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+      const inp = document.getElementById('pjdPreviaMes');
+      inp.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const gerar = async (enviar, btn) => {
+        const [ano, mes] = (inp.value || '').split('-').map(Number);
+        if (!ano || !mes) { msg.textContent = 'Escolha o mês.'; return; }
+        const tipo = document.getElementById('pjdPreviaTipo').value;
+        const w = enviar ? null : window.open('', '_blank');
+        btn.disabled = true; msg.textContent = 'Gerando…';
+        try {
+          const r = await previewMensalPJ(uid, mes, ano, tipo, enviar);
+          if (w) { w.document.write(r.html); w.document.title = r.assunto; w.document.close(); }
+          msg.textContent = enviar ? `Prévia enviada para o seu e-mail: ${r.assunto}` : `Assunto: ${r.assunto}`;
+        } catch (err) {
+          if (w) w.close();
+          msg.textContent = `Não foi possível gerar: ${msgErro(err)}`;
+        }
+        btn.disabled = false;
+      };
+      const btnVer = document.getElementById('pjdPreviaVer');
+      const btnEnv = document.getElementById('pjdPreviaEnviar');
+      btnVer.onclick = () => gerar(false, btnVer);
+      btnEnv.onclick = () => gerar(true, btnEnv);
     }
 
     document.getElementById('btnVoltarPJ').addEventListener('click', () => {

@@ -50,7 +50,24 @@ async function sendEmail({ to, subject, html }) {
 
 // ─── Templates ────────────────────────────────────────────────────────────────
 
-function layout(conteudo) {
+// Rodapés: o padrão é o da mentoria PF. 'pj' para os e-mails do Dashboard PJ e
+// 'pjMensal' para o fechamento e o lembrete mensais PJ, que têm pedido de saída.
+const RODAPES = {
+  pf:       'Você recebeu este e-mail porque é mentorada da Trilogia Financeira.<br>Para dúvidas, responda diretamente a este e-mail.',
+  pj:       'Você recebeu este e-mail porque tem acesso ao Dashboard PJ.<br>Para dúvidas, responda diretamente a este e-mail.',
+  pjMensal: 'Você recebeu este e-mail porque tem acesso ao Dashboard PJ.<br>Para deixar de receber o fechamento e o lembrete do mês, responda este e-mail.',
+};
+
+/**
+ * @param {string} conteudo
+ * @param {{ rodape?: 'pf'|'pj'|'pjMensal', previa?: string }} [opts]
+ *   previa: texto curto que aparece ao lado do assunto na caixa de entrada.
+ */
+function layout(conteudo, opts = {}) {
+  const rodape = RODAPES[opts.rodape] || RODAPES.pf;
+  const previa = opts.previa
+    ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(opts.previa)}</div>`
+    : '';
   // Template com inline styles para máxima compatibilidade entre clientes de e-mail.
   // Fundo claro + texto escuro garante legibilidade no Gmail mobile, Outlook, Apple Mail, etc.
   return `<!DOCTYPE html>
@@ -61,6 +78,7 @@ function layout(conteudo) {
   <meta name="color-scheme" content="light">
 </head>
 <body style="margin:0;padding:0;background:#f4f4f5;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
+  ${previa}
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:32px 16px;">
     <tr><td align="center">
       <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.08);">
@@ -85,8 +103,7 @@ function layout(conteudo) {
         <tr>
           <td style="padding:20px 32px 28px;border-top:1px solid #e5e7eb;">
             <p style="margin:0;font-size:11px;color:#9ca3af;line-height:1.6;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">
-              Você recebeu este e-mail porque é mentorada da Trilogia Financeira.<br>
-              Para dúvidas, responda diretamente a este e-mail.
+              ${rodape}
             </p>
           </td>
         </tr>
@@ -349,7 +366,7 @@ function emailCaixaBaixoPJ(nome, saldo, minimo, informadoEm, desatualizado) {
         Informe o saldo de hoje no Fluxo de Caixa. Leva menos de um minuto.
       </p>
       ${botao}
-    `);
+    `, { rodape: 'pj' });
   }
 
   return layout(`
@@ -364,7 +381,7 @@ function emailCaixaBaixoPJ(nome, saldo, minimo, informadoEm, desatualizado) {
       atualize o valor no Fluxo de Caixa.
     </p>
     ${botao}
-  `);
+  `, { rodape: 'pj' });
 }
 
 /**
@@ -407,7 +424,7 @@ function emailVencimentosHojePJ(nome, contasAPagar, impostos, contasAReceber) {
     <a href="https://dashboard.flaviaschusciman.com/contas-a-pagar-pj.html" style="${S.btn}">
       Ver Contas a Pagar
     </a>
-  `);
+  `, { rodape: 'pj' });
 }
 
 /**
@@ -2292,8 +2309,144 @@ function emailNovoConteudoClube(nome, item) {
   `);
 }
 
+// ─── E-mails mensais do Dashboard PJ (desenho aprovado 30/11/2026) ───────────
+// Textos montados em lib/fechamentoPJ.js; aqui só o HTML. Todo texto que veio
+// de usuária (nome, empresa) passa por esc().
+
+const FONTE_PJ = "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;";
+const SPJ = {
+  h3:    `margin:28px 0 4px;font-size:16px;font-weight:700;color:#0D2B45;${FONTE_PJ}`,
+  sub:   `margin:0 0 10px;font-size:12px;color:#9ca3af;${FONTE_PJ}`,
+  caixa: 'margin:20px 0 8px;padding:18px 20px;background:#faf7f0;border:1px solid #CFAE65;border-radius:10px;',
+  tit:   `margin:0 0 6px;font-size:15px;font-weight:700;color:#0D2B45;${FONTE_PJ}`,
+  td:    `padding:6px 0;font-size:14px;color:#4b5563;${FONTE_PJ}`,
+  tdNum: `padding:6px 0;font-size:14px;color:#111827;text-align:right;white-space:nowrap;${FONTE_PJ}`,
+  li:    `margin:0 0 6px;font-size:14px;color:#4b5563;line-height:1.6;${FONTE_PJ}`,
+  tab:   'width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"',
+};
+
+function _brlPJ(v) { return (Math.round((Number(v) || 0) * 100) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+function _dataPJ(d) { return d ? d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''; }
+function _maiuscPJ(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+function _olaPJ(primeiroNome) { return primeiroNome ? `Olá, ${esc(primeiroNome)}.` : 'Olá.'; }
+function _linhaPJ(rotulo, valor, forte = false, cor = null) {
+  const peso = forte ? 'font-weight:700;' : '';
+  const c = cor ? `color:${cor};` : '';
+  return `<tr><td style="${SPJ.td}${peso}">${rotulo}</td><td style="${SPJ.tdNum}${peso}${c}">${valor}</td></tr>`;
+}
+
+/**
+ * Fechamento do mês PJ (dia 5).
+ * @param {object} d  saída de montarDadosFechamentoPJ (lib/fechamentoPJ.js)
+ */
+function emailFechamentoPJ(d) {
+  const r = d.resultado;
+  const pr = d.prioridade;
+  const blocos = [];
+
+  blocos.push(`
+    <h2 style="${S.h2}">Fechamento de ${d.mesNome}: ${esc(d.empresa)}</h2>
+    <p style="${S.p}">${_olaPJ(d.primeiroNome)} Aqui está o resumo de ${d.mesNome} da sua empresa.</p>
+    <p style="${S.p}">${esc(d.leitura)}</p>
+    <div style="${SPJ.caixa}">
+      <p style="${SPJ.tit}">Prioridade de ${d.mesAtualNome}</p>
+      <p style="${S.p}">${esc(pr.texto)}</p>
+      <a href="${pr.url}" style="${S.btn}">${pr.botao}</a>
+    </div>`);
+
+  if (d.temMovimento) {
+    const linhas = [_linhaPJ('Receita bruta', _brlPJ(r.receitaBruta))];
+    if (d.temTributo) linhas.push(_linhaPJ('Impostos', _brlPJ(r.impostos)));
+    linhas.push(_linhaPJ('Despesas operacionais', _brlPJ(r.despesasOperacionais)));
+    linhas.push(_linhaPJ('Taxas e juros de recebimento', _brlPJ(r.despesasFinanceiras)));
+    if (d.temTributo) {
+      const prejuizo = r.lucroLiquido < 0;
+      linhas.push(_linhaPJ(prejuizo ? 'Prejuízo' : 'Lucro líquido', _brlPJ(Math.abs(r.lucroLiquido)), true, prejuizo ? '#b91c1c' : '#15803d'));
+    } else {
+      linhas.push(_linhaPJ('Resultado antes de impostos', _brlPJ(r.receitaBruta - r.despesasOperacionais - r.despesasFinanceiras), true));
+    }
+    const comp = [];
+    if (d.anterior) comp.push(`Mês anterior: ${_brlPJ(d.anterior.lucro)}.`);
+    if (d.media) comp.push(`Média dos últimos ${d.media.n} meses: ${_brlPJ(d.media.media)}.`);
+    blocos.push(`
+      <h3 style="${SPJ.h3}">Resultado de ${d.mesNome}</h3>
+      <p style="${SPJ.sub}">Pelo mês da venda, tenha o dinheiro entrado ou não.</p>
+      <table ${SPJ.tab}>${linhas.join('')}</table>
+      ${comp.length ? `<p style="${S.pSmall}">${comp.join(' ')}</p>` : ''}`);
+  }
+
+  const c = d.caixa;
+  const linhasCaixa = [
+    _linhaPJ(`Entrou em ${d.mesNome}`, _brlPJ(c.entrou)),
+    _linhaPJ(`Saiu em ${d.mesNome}`, _brlPJ(c.saiu)),
+  ];
+  if (c.guardado > 0) linhasCaixa.push(_linhaPJ('Guardado em reservas', _brlPJ(c.guardado)));
+  if (c.informadoEm) linhasCaixa.push(_linhaPJ(`Saldo informado em ${_dataPJ(c.informadoEm)}`, _brlPJ(c.saldo)));
+  const avisoSaldo = c.situacaoSaldo === 'velho' ? 'Atualize o saldo no Fluxo de Caixa.'
+    : c.situacaoSaldo === 'nunca' ? 'Você ainda não informou o saldo. Registre no Fluxo de Caixa.' : '';
+  blocos.push(`
+    <h3 style="${SPJ.h3}">Caixa</h3>
+    <p style="${SPJ.sub}">Só o que foi confirmado.</p>
+    <table ${SPJ.tab}>${linhasCaixa.join('')}</table>
+    ${avisoSaldo ? `<p style="${S.pSmall}">${avisoSaldo}</p>` : ''}`);
+
+  if (d.mostrarEmAberto) {
+    const p = d.pendencias;
+    const venc = [];
+    if (p.impostos.n) venc.push(_linhaPJ('Impostos sem pagamento registrado', `${p.impostos.n}, ${_brlPJ(p.impostos.total)}`));
+    if (p.contas.n) venc.push(_linhaPJ('Contas e faturas sem confirmação', `${p.contas.n}, ${_brlPJ(p.contas.total)}`));
+    if (p.recebimentos.n) venc.push(_linhaPJ('Recebimentos sem confirmação', `${p.recebimentos.n}, ${_brlPJ(p.recebimentos.total)}`));
+    const mesAt = [];
+    if (d.venceNoMes.pagar > 0) mesAt.push(_linhaPJ('A pagar', _brlPJ(d.venceNoMes.pagar)));
+    if (d.venceNoMes.receber > 0) mesAt.push(_linhaPJ('A receber', _brlPJ(d.venceNoMes.receber)));
+    blocos.push(`
+      <h3 style="${SPJ.h3}">Em aberto</h3>
+      ${venc.length ? `<p style="${SPJ.sub}">Vencidos</p><table ${SPJ.tab}>${venc.join('')}</table>` : ''}
+      ${mesAt.length ? `<p style="${SPJ.sub}margin-top:10px;">Vence em ${d.mesAtualNome}</p><table ${SPJ.tab}>${mesAt.join('')}</table>` : ''}`);
+  }
+
+  if (d.pontoEquilibrio && d.temMovimento) {
+    blocos.push(`
+      <h3 style="${SPJ.h3}">Ponto de equilíbrio</h3>
+      <p style="${S.p}">Para cobrir custos e a retirada mínima, a empresa precisa faturar <strong>${_brlPJ(d.pontoEquilibrio.faturamentoMinimo)}</strong> por mês. Em ${d.mesNome}, faturou <strong>${_brlPJ(r.receitaBruta)}</strong>.</p>
+      <p style="${S.pSmall}">Cálculo com a configuração atual e custo de cartão assumido de 10%.</p>`);
+  }
+
+  return layout(blocos.join('\n'), { rodape: 'pjMensal', previa: `Seu resultado, o caixa e a prioridade de ${d.mesAtualNome}` });
+}
+
+/** Mês sem nenhum lançamento: substitui o fechamento (seção 4). */
+function emailMesVazioPJ({ empresa, primeiroNome, mesNome }) {
+  return layout(`
+    <h2 style="${S.h2}">${esc(empresa)}: ${mesNome} ficou sem lançamentos</h2>
+    <p style="${S.p}">${_olaPJ(primeiroNome)} Não há lançamentos de ${mesNome}, então o fechamento não foi gerado.</p>
+    <p style="${S.p}">Comece importando o extrato do mês. Aceitamos PDF, imagem ou OFX.</p>
+    <a href="https://dashboard.flaviaschusciman.com/contas-a-pagar-pj.html?importar=1" style="${S.btn}">Importar extrato</a>
+  `, { rodape: 'pjMensal', previa: `${_maiuscPJ(mesNome)} ficou sem lançamentos.` });
+}
+
+/**
+ * Lembrete do dia 1 (seção 7).
+ * @param {{ primeiroNome:string, mesNome:string, lista:{itens:string[], botao:string, url:string, emDia:boolean} }} x
+ */
+function emailInicioMesPJ({ primeiroNome, mesNome, lista }) {
+  const corpo = lista.emDia
+    ? `<p style="${S.p}">${esc(lista.itens[0])}</p>`
+    : `<p style="${S.p}">Para ele vir certo, falta pouco:</p>
+       <ul style="margin:0 0 20px;padding-left:20px;">${lista.itens.map(t => `<li style="${SPJ.li}">${esc(t)}</li>`).join('')}</ul>`;
+  return layout(`
+    <h2 style="${S.h2}">Confira ${mesNome} até o dia 4</h2>
+    <p style="${S.p}">${_olaPJ(primeiroNome)} O fechamento de ${mesNome} da sua empresa sai no dia 5.</p>
+    ${corpo}
+    <a href="${lista.url}" style="${S.btn}">${lista.botao}</a>
+  `, { rodape: 'pjMensal', previa: `O fechamento de ${mesNome} sai no dia 5.` });
+}
+
 module.exports = {
   sendEmail,
+  emailFechamentoPJ,
+  emailMesVazioPJ,
+  emailInicioMesPJ,
   emailConviteParceiro,
   emailVinculoAceito,
   emailVinculoRecusado,

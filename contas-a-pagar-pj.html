@@ -823,6 +823,11 @@
     function fecharModalImportar() { modalImportarExtrato.classList.add('hidden'); }
     document.getElementById('btnCancelarImp1').addEventListener('click', fecharModalImportar);
     document.getElementById('btnCancelarImp2').addEventListener('click', fecharModalImportar);
+    // E-mails mensais PJ (30/11/2026): o botão "Importar extrato" do e-mail
+    // abre esta tela com ?importar=1, já com a importação aberta.
+    if (new URLSearchParams(window.location.search).get('importar') === '1') {
+      document.getElementById('btnImportarExtrato').click();
+    }
 
     document.getElementById('btnEscolherArquivoImp').addEventListener('click', () => document.getElementById('impArquivoInput').click());
     document.getElementById('impArquivoInput').addEventListener('change', (e) => {
