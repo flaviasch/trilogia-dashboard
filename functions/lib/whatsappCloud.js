@@ -253,7 +253,10 @@ function _falha(codigo, mensagem) {
 
 const IDIOMA_TEMPLATES = 'pt_BR';
 const TEMPLATES = {
+  // lembrete_orcamento foi reclassificado como Marketing pela Meta (30/11/2026):
+  // o envio usa orcamento_mes_aberto (Utilidade). Mantido aqui só por histórico.
   lembrete_orcamento: ['primeiroNome', 'mesNome'],
+  orcamento_mes_aberto: ['primeiroNome', 'mesNome'],
   fechamento_mensal:  ['primeiroNome', 'mesNome', 'nota', 'prioridade'],
   lembrete_aporte:    ['primeiroNome', 'mesNome'],
   // PJ (aprovados pela Flávia em 30/11/2026; empresa = contasPJ.nomeEmpresa)

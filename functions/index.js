@@ -11738,7 +11738,7 @@ exports.notifDia1 = onSchedule(
             nomeCategoria: dadosFechamento.categorias?.estouradas?.[0]?.nome || '',
           }, cfgWhatsapp);
         } else {
-          await _waEnviarLembrete(m, 'lembrete_orcamento', { mesNome: nomesMes }, cfgWhatsapp);
+          await _waEnviarLembrete(m, 'orcamento_mes_aberto', { mesNome: nomesMes }, cfgWhatsapp);
         }
       }
     }
