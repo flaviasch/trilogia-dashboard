@@ -651,6 +651,9 @@
     .bnav-item:visited { color: var(--text-muted); }
     .bnav-item.active:visited { color: var(--gold); }
 
+    /* Minha conta só no PC (decisão da Flávia, 30/11/2026); 767px = mesmo corte do modo celular */
+    @media (max-width: 767px) { #linkMinhaConta { display: none !important; } }
+
     @media (max-width: 640px) {
       .bottom-nav { display: flex; }
       body { padding-bottom: 60px; }
