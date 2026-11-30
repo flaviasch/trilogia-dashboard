@@ -37,9 +37,12 @@ const sZapiWebhookTokenCRM = defineSecret('ZAPI_WEBHOOK_TOKEN_CRM'); // zapiWebh
 const sAnthropic  = defineSecret('ANTHROPIC_API_KEY'); // categorizarExtratoIA — substitui o Custom GPT do Raio-X
 const sSmokeToken = defineSecret('SMOKE_TEST_TOKEN'); // smokeTestAlerta — token compartilhado com scripts/smoke-test.js
 // WhatsApp Cloud API da Meta (WHATSAPP_CLOUD_SPEC.md). O webhook usa App Secret e
-// Verify Token. WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID entram na fase 4 (envio):
-// só declarar aqui depois de gravados no Firebase, senão QUALQUER deploy de
-// functions falha ("no value for the secret").
+// Verify Token. WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID (envio, fase 4) foram
+// gravados em 30/11/2026. Secret declarado aqui sem existir no Firebase faz
+// QUALQUER deploy de functions falhar ("no value for the secret").
+const sWhatsappToken      = defineSecret('WHATSAPP_TOKEN');
+const sWhatsappPhoneId    = defineSecret('WHATSAPP_PHONE_NUMBER_ID');
+const SECRETS_WHATSAPP    = [sWhatsappToken, sWhatsappPhoneId];
 const sWhatsappAppSecret  = defineSecret('WHATSAPP_APP_SECRET');
 const sWhatsappVerifyTok  = defineSecret('WHATSAPP_VERIFY_TOKEN');
 
@@ -11568,7 +11571,7 @@ exports.enviarFechamentoMensalAvulso = onCall({ secrets: [...SECRETS_EMAIL, sAnt
  *   • Renovação de perfil (perfil ausente ou > 180 dias)
  */
 exports.notifDia1 = onSchedule(
-  { schedule: '0 8 1 * *', timeZone: 'America/Sao_Paulo', secrets: [...SECRETS_EMAIL, ...SECRETS_PUSH, sAnthropic] },
+  { schedule: '0 8 1 * *', timeZone: 'America/Sao_Paulo', secrets: [...SECRETS_EMAIL, ...SECRETS_PUSH, sAnthropic, ...SECRETS_WHATSAPP] },
   comMonitoramento('notifDia1', async () => {
     if (await jaExecutouHoje('notifDia1')) return;
     const agora   = new Date();
@@ -11582,6 +11585,7 @@ exports.notifDia1 = onSchedule(
     const mesKeyPrev = `${anoPrev}-${String(mesPrevNum).padStart(2, '0')}`;
     const nomeMesPrev = nomeMesPt(mesPrevNum, anoPrev);
     const cfgFechamento = await _lerCfgFechamento();
+    const cfgWhatsapp = await _lerCfgWhatsapp();
 
     const mentoradas = await getAtivas();
 
@@ -11593,6 +11597,7 @@ exports.notifDia1 = onSchedule(
       // para esta pessoa. Qualquer falha cai no e-mail antigo logo abaixo.
       let fechamentoEnviado = false;
       let conviteRetomar = false;
+      let dadosFechamento = null; // para o WhatsApp (nota e prioridade, sem valores)
       if (_usarNovoFechamento(cfgFechamento, m)) {
         try {
           const f = await _montarFechamentoMensal(m.id, mesPrevNum, anoPrev, agora);
@@ -11603,6 +11608,7 @@ exports.notifDia1 = onSchedule(
               html:    emailFechamentoMensal(_nomeTratamento(m), f.dados, f.texto),
             }));
             fechamentoEnviado = true;
+            dadosFechamento = f.dados;
             // Registro para as métricas (retorno depois do e-mail). registrarAcesso guarda só o
             // último acesso, então o instante do envio precisa ficar gravado aqui.
             db.collection('mentoradas').doc(m.id).update({
@@ -11718,6 +11724,21 @@ exports.notifDia1 = onSchedule(
       }
 
       await Promise.allSettled(tarefas);
+
+      // WhatsApp (depois do e-mail; nunca bloqueia nada). Fechamento se ele saiu,
+      // senão o lembrete de orçamento do mês.
+      if (cfgWhatsapp.modo !== 'off') {
+        if (dadosFechamento) {
+          await _waEnviarLembrete(m, 'fechamento_mensal', {
+            mesNome: nomeMesPrev,
+            nota: dadosFechamento.nota ? dadosFechamento.nota.valor : null,
+            prioridade: dadosFechamento.prioridade,
+            nomeCategoria: dadosFechamento.categorias?.estouradas?.[0]?.nome || '',
+          }, cfgWhatsapp);
+        } else {
+          await _waEnviarLembrete(m, 'lembrete_orcamento', { mesNome: nomesMes }, cfgWhatsapp);
+        }
+      }
     }
 
     // Push para todas as ativas: lembrete de orçamento
@@ -12417,7 +12438,7 @@ exports.enviarPushManual = onCall({ secrets: SECRETS_PUSH }, async (request) => 
 });
 
 exports.notifDia28 = onSchedule(
-  { schedule: '0 8 28 * *', timeZone: 'America/Sao_Paulo', secrets: [...SECRETS_EMAIL, ...SECRETS_PUSH] },
+  { schedule: '0 8 28 * *', timeZone: 'America/Sao_Paulo', secrets: [...SECRETS_EMAIL, ...SECRETS_PUSH, ...SECRETS_WHATSAPP] },
   comMonitoramento('notifDia28', async () => {
     if (await jaExecutouHoje('notifDia28')) return;
     const agora    = new Date();
@@ -12433,6 +12454,7 @@ exports.notifDia28 = onSchedule(
     const mentoradas = await getAtivas();
     const mesKey = `${ano}-${String(mes).padStart(2, '0')}`;
     let pulouAporte = 0;
+    const cfgWhatsapp = await _lerCfgWhatsapp();
 
     for (const m of mentoradas) {
       if (!m.email) continue;
@@ -12455,6 +12477,8 @@ exports.notifDia28 = onSchedule(
           subject: `Efetive o aporte de ${nomesMes}`,
           html:    emailLembreteAporte(_nomeTratamento(m), nomesMes),
         }).catch(err => console.error(`Erro ao enviar aporte para ${m.email}:`, err));
+        // WhatsApp depois do e-mail (só com aceite e config liberando).
+        if (cfgWhatsapp.modo !== 'off') await _waEnviarLembrete(m, 'lembrete_aporte', { mesNome: nomesMes }, cfgWhatsapp);
       }
 
       // Lembrete de planejamento do próximo mês (todas)
@@ -15117,6 +15141,47 @@ exports.salvarWhatsappOptIn = onCall({}, async (request) => {
   console.log(`[whatsappOptIn] ${optIn ? 'aceite' : 'saída'} (${origem}) ${whatsappCloud.mascararTelefone(telefone)}${telefoneAlterado ? ', celular atualizado' : ''}.`);
   return { ok: true, optIn };
 });
+
+// ─── WhatsApp fase 4, parte 2: envio dos lembretes (30/11/2026) ──────────────
+//
+// Complementa o e-mail, nunca o substitui: roda depois do e-mail e qualquer
+// falha só vai para o log e para whatsapp_envios. Só envia com aceite
+// (whatsappOptIn) E com config/whatsapp liberando o telefone (modo teste: só
+// os telefonesTeste). Sem valores em reais (ver parametrosTemplate).
+
+async function _waEnviarLembrete(m, template, dados, cfg) {
+  try {
+    if (!m || m.whatsappOptIn !== true) return { enviado: false, motivo: 'sem_aceite' };
+    if (!_whatsappPermitido(cfg, m.telefone)) return { enviado: false, motivo: 'config' };
+    const token = sWhatsappToken.value();
+    const phoneNumberId = sWhatsappPhoneId.value();
+    const parametros = whatsappCloud.parametrosTemplate(template, { nome: m.nome, apelido: m.apelido, ...dados });
+    const r = await whatsappCloud.enviarTemplate({
+      token, phoneNumberId, telefone: m.telefone, template,
+      idioma: whatsappCloud.IDIOMA_TEMPLATES, parametros,
+    });
+    const telMask = whatsappCloud.mascararTelefone(whatsappCloud.normalizarTelefone(m.telefone));
+    const agora = admin.firestore.FieldValue.serverTimestamp();
+    if (r.ok) {
+      // O webhook de status atualiza este mesmo documento (sent, delivered, read, failed).
+      await db.collection('whatsapp_envios').doc(_waDocId(r.id)).set({
+        uid: m.id || null, template, idMensagem: r.id, status: r.messageStatus || 'aceita',
+        erro: null, criadoEm: agora, atualizadoEm: agora,
+      }, { merge: true });
+      console.log(`[whatsappEnvio] ${template} aceito pela Meta para ${telMask}.`);
+      return { enviado: true, id: r.id };
+    }
+    await db.collection('whatsapp_envios').add({
+      uid: m.id || null, template, idMensagem: null, status: 'falha_envio',
+      erro: r.erro || null, criadoEm: agora, atualizadoEm: agora,
+    });
+    console.warn(`[whatsappEnvio] ${template} recusado para ${telMask}: ${r.erro && r.erro.codigo}`);
+    return { enviado: false, motivo: 'meta', erro: r.erro };
+  } catch (err) {
+    console.warn(`[whatsappEnvio] ${template} falhou:`, err.message);
+    return { enviado: false, motivo: 'excecao' };
+  }
+}
 
 // ─── Minha conta (conta.html, 30/11/2026) ────────────────────────────────────
 //
