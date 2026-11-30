@@ -264,6 +264,10 @@ const TEMPLATES = {
   caixa_desatualizado_pj: ['primeiroNome', 'empresa'],
   vencimentos_hoje_pj:    ['primeiroNome', 'empresa', 'resumoVencimentos'],
   fechamento_mensal_pj:   ['primeiroNome', 'mesNome', 'empresa'],
+  // caixa_desatualizado_pj e vencimentos_hoje_pj viraram Marketing na Meta
+  // (30/11/2026); o envio usa as versões reescritas abaixo (Utilidade).
+  saldo_caixa_pendente_pj: ['primeiroNome', 'empresa'],
+  vencimentos_conta_pj:    ['primeiroNome', 'empresa', 'resumoVencimentos'],
 };
 
 const OPT_IN_VERSAO = '2026-11-29';

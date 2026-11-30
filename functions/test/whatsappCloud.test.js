@@ -276,3 +276,8 @@ test('parametrosTemplate PJ: empresa, apelido e vencimentos na ordem certa', () 
 test('orcamento_mes_aberto (substitui o lembrete_orcamento reclassificado como Marketing)', () => {
   assert.deepEqual(W.parametrosTemplate('orcamento_mes_aberto', { nome: 'Ana Souza', apelido: 'Aninha', mesNome: 'dezembro de 2026' }), ['Aninha', 'dezembro de 2026']);
 });
+
+test('templates PJ reescritos (saldo_caixa_pendente_pj, vencimentos_conta_pj) com as mesmas variáveis', () => {
+  assert.deepEqual(W.parametrosTemplate('saldo_caixa_pendente_pj', { nome: 'Ana Souza', empresa: 'Studio Ana' }), ['Ana', 'Studio Ana']);
+  assert.deepEqual(W.parametrosTemplate('vencimentos_conta_pj', { nome: 'Ana', empresa: 'Studio Ana', vencimentos: { contasAReceber: 2 } }), ['Ana', 'Studio Ana', '2 recebimentos']);
+});

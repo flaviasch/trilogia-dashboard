@@ -12194,7 +12194,7 @@ exports.notifCaixaBaixoPJ = onSchedule(
         if (cfgWhatsapp.modo !== 'off') {
           const titular = await _waTitularPJ(uid).catch(() => null);
           if (titular) {
-            await _waEnviarLembrete(titular, desatualizado ? 'caixa_desatualizado_pj' : 'caixa_baixo_pj',
+            await _waEnviarLembrete(titular, desatualizado ? 'saldo_caixa_pendente_pj' : 'caixa_baixo_pj',
               { empresa: conta.nomeEmpresa || '' }, cfgWhatsapp);
           }
         }
@@ -12253,7 +12253,7 @@ exports.notifVencimentosDiaPJ = onSchedule(
         if (cfgWhatsapp.modo !== 'off') {
           const titular = await _waTitularPJ(uid).catch(() => null);
           if (titular) {
-            await _waEnviarLembrete(titular, 'vencimentos_hoje_pj', {
+            await _waEnviarLembrete(titular, 'vencimentos_conta_pj', {
               empresa: contaDoc.data().nomeEmpresa || '',
               vencimentos: { contasAPagar: contasAPagar.length, impostos: impostos.length, contasAReceber: contasAReceber.length },
             }, cfgWhatsapp);
