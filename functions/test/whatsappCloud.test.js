@@ -250,3 +250,9 @@ test('texto do aceite cita a Meta, o número e o SAIR', () => {
   assert.match(t, /SAIR/);
   assert.ok(!t.includes('—'));
 });
+
+test('parametrosTemplate usa o apelido (Minha conta) no lugar do primeiro nome', () => {
+  assert.deepEqual(W.parametrosTemplate('lembrete_orcamento', { nome: 'Luciana Kawahara', apelido: 'Lu', mesNome: 'dezembro de 2026' }), ['Lu', 'dezembro de 2026']);
+  assert.equal(W.parametrosTemplate('lembrete_aporte', { nome: 'Ana', apelido: '  Aninha\n ', mesNome: 'x' })[0], 'Aninha');
+  assert.equal(W.parametrosTemplate('lembrete_aporte', { nome: 'Ana Souza', apelido: '', mesNome: 'x' })[0], 'Ana');
+});

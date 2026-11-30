@@ -308,13 +308,15 @@ function prioridadeCurta(prioridade, nomeCategoria) {
 
 /**
  * Lista de variáveis na ordem do template. Lança se o template não existir.
- * dados: { nome, mesNome, nota (número ou null), prioridade, nomeCategoria }
+ * dados: { nome, apelido, mesNome, nota (número ou null), prioridade, nomeCategoria }
  */
 function parametrosTemplate(template, dados = {}) {
   const campos = TEMPLATES[template];
   if (!campos) throw new Error(`Template desconhecido: ${template}`);
+  // "Como quer ser chamada" (Minha conta) tem prioridade sobre o primeiro nome.
+  const apelido = _limparVariavel(dados.apelido, 30);
   const valores = {
-    primeiroNome: primeiroNome(dados.nome),
+    primeiroNome: apelido || primeiroNome(dados.nome),
     mesNome: _limparVariavel(dados.mesNome, 40),
     nota: Number.isFinite(Number(dados.nota)) && dados.nota !== null && dados.nota !== '' ? String(Math.round(Number(dados.nota))) : 'sem nota',
     prioridade: prioridadeCurta(dados.prioridade, dados.nomeCategoria),

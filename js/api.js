@@ -1580,6 +1580,18 @@ export async function salvarWhatsappOptIn(optIn) {
   return call('salvarWhatsappOptIn')({ uid: uidAtual(), optIn: !!optIn });
 }
 
+// ─── Minha conta ─────────────────────────────────────────────────────────────
+
+/** { liberada, titular, nome, apelido, email, telefone, dataNascimento } */
+export async function getMinhaConta() {
+  return call('getMinhaConta')({ uid: uidAtual() });
+}
+
+/** campos: { apelido, telefone?, dataNascimento? } (ausente = manter). Só a titular. */
+export async function salvarMinhaConta(campos) {
+  return call('salvarMinhaConta')({ uid: uidAtual(), ...campos });
+}
+
 // ─── Planejamento de orçamento por mês ───────────────────────────────────────
 
 /**

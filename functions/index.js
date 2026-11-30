@@ -863,7 +863,7 @@ exports.getDashboardHome = onCall(async (request) => {
   const { nome, inicio, perfil: perfilFirestore, lgpdAceite, lgpdVersao, ultimoAcessoMes,
           assinaturaClube, assinaturaDashboard, mentoriaEncerrada, nivelAcesso,
           pl, sobra, totalReservas, scoreMes, scoreChave, sheetId, dataExpiracao,
-          dataNascimento } = docSnap.data();
+          dataNascimento, apelido } = docSnap.data();
   const aniversarioHoje = !!dataNascimento && (() => {
     const [, mNasc, dNasc] = String(dataNascimento).slice(0, 10).split('-').map(Number);
     return mNasc === (agora.getMonth() + 1) && dNasc === agora.getDate();
@@ -969,6 +969,7 @@ exports.getDashboardHome = onCall(async (request) => {
     nivelAcesso:        nivelAcesso       || null, // 'raio-x' → frontend esconde Patrimônio/Reservas/Perfil
     temMentoria:        temMentoria, // false → frontend esconde Minha Jornada (achado 16/09/2026)
     aniversarioHoje:    aniversarioHoje, // true → frontend mostra banner de parabéns (achado 16/09/2026)
+    apelido:            apelido || null, // "como quer ser chamada" (Minha conta): saudação da home
     mes,
     ano,
     orcamento:       { receita: receitaMes, despesa: despesaMes, sobra: sobraMes, aporte: aporteMes, mes, ano },
@@ -15071,6 +15072,117 @@ exports.salvarWhatsappOptIn = onCall({}, async (request) => {
   await batch.commit();
   console.log(`[whatsappOptIn] ${optIn ? 'aceite' : 'saída'} pelo perfil (${whatsappCloud.mascararTelefone(telefone)}).`);
   return { ok: true, optIn };
+});
+
+// ─── Minha conta (conta.html, 30/11/2026) ────────────────────────────────────
+//
+// A titular atualiza apelido, telefone e data de nascimento. E-mail só leitura
+// (é o login e o match da Kiwify): troca por pedido à Flávia. Trocar o telefone
+// desliga o aceite do WhatsApp (o aceite vale para um número).
+// Gate inicial: só as contas de teste abaixo (feedback_deploy_gate_teste).
+const _MINHA_CONTA_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
+
+function _minhaContaLiberada(email) {
+  return _MINHA_CONTA_ALLOWLIST.includes(String(email || '').trim().toLowerCase());
+}
+
+/** Valida 'YYYY-MM-DD' de nascimento (idade entre 14 e 110 anos). Vazio → null. */
+function _validarNascimento(s) {
+  if (s == null || s === '') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s));
+  if (!m) throw new HttpsError('invalid-argument', 'Data de nascimento inválida.');
+  const [a, mes, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(a, mes - 1, d));
+  if (dt.getUTCFullYear() !== a || dt.getUTCMonth() !== mes - 1 || dt.getUTCDate() !== d) {
+    throw new HttpsError('invalid-argument', 'Data de nascimento inválida.');
+  }
+  const anoAtual = new Date().getFullYear();
+  if (anoAtual - a < 14 || anoAtual - a > 110) throw new HttpsError('invalid-argument', 'Confira o ano da data de nascimento.');
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+exports.getMinhaConta = onCall({}, async (request) => {
+  const auth = requireAuth(request);
+  const uid = request.data?.uid;
+  if (!uid) throw new HttpsError('invalid-argument', 'uid é obrigatório.');
+  requireSelfOrAdmin(request, uid);
+  const snap = await db.collection('mentoradas').doc(uid).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Conta não encontrada.');
+  const m = snap.data() || {};
+  // Gate pelo e-mail da CONTA (vale também no "ver como" do admin).
+  if (!_minhaContaLiberada(m.email) && !_minhaContaLiberada(auth.token?.email)) {
+    return { liberada: false };
+  }
+  return {
+    liberada: true,
+    titular: auth.uid === uid,
+    nome: m.nome || '',
+    apelido: m.apelido || '',
+    email: m.email || '',
+    telefone: whatsappCloud.formatarTelefone(m.telefone) || (m.telefone ? String(m.telefone) : ''),
+    dataNascimento: m.dataNascimento ? String(m.dataNascimento).slice(0, 10) : '',
+  };
+});
+
+exports.salvarMinhaConta = onCall({}, async (request) => {
+  const auth = requireAuth(request);
+  const { uid, apelido, telefone, dataNascimento } = request.data || {};
+  if (!uid) throw new HttpsError('invalid-argument', 'uid é obrigatório.');
+  if (auth.uid !== uid) throw new HttpsError('permission-denied', 'Só a titular da conta pode alterar os próprios dados.');
+  await checkRateLimit(uid, 'salvarMinhaConta', 10, 60_000);
+
+  const ref = db.collection('mentoradas').doc(uid);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Conta não encontrada.');
+  const m = snap.data() || {};
+  if (!_minhaContaLiberada(m.email)) throw new HttpsError('permission-denied', 'Recurso ainda não disponível para a sua conta.');
+
+  const apelidoLimpo = String(apelido ?? '').replace(/[\r\n\t<>]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 30);
+
+  // Campo ausente (undefined) = manter como está. A tela só manda o que mudou,
+  // para um telefone antigo fora do padrão não travar a gravação do apelido.
+  const upd = {
+    apelido: apelidoLimpo || admin.firestore.FieldValue.delete(),
+    minhaContaAtualizadaEm: admin.firestore.FieldValue.serverTimestamp(),
+  };
+
+  const telAntigoNorm = whatsappCloud.normalizarTelefone(m.telefone);
+  let trocouTelefone = false;
+  let telNovo = null;
+  if (telefone !== undefined) {
+    telNovo = '';
+    if (telefone != null && String(telefone).trim() !== '') {
+      const n = whatsappCloud.normalizarTelefone(telefone);
+      if (!n) throw new HttpsError('invalid-argument', 'Telefone inválido. Use DDD + celular com 9 dígitos, por exemplo (11) 91234-5678.');
+      telNovo = n.slice(2); // 11 dígitos (DDD + número), mesmo formato do admin
+    }
+    trocouTelefone = telAntigoNorm !== (telNovo ? '55' + telNovo : null);
+    if (trocouTelefone) upd.telefone = telNovo || admin.firestore.FieldValue.delete();
+  }
+  if (dataNascimento !== undefined) {
+    const nascimento = _validarNascimento(dataNascimento);
+    upd.dataNascimento = nascimento || admin.firestore.FieldValue.delete();
+  }
+  const batch = db.batch();
+  let aceiteDesligado = false;
+  if (trocouTelefone && m.whatsappOptIn === true) {
+    aceiteDesligado = true;
+    upd.whatsappOptIn = false;
+    upd.whatsappOptInEm = admin.firestore.FieldValue.serverTimestamp();
+    upd.whatsappOptInOrigem = 'troca_telefone';
+    batch.set(ref.collection('whatsappConsentimentos').doc(), {
+      optIn: false,
+      em: admin.firestore.FieldValue.serverTimestamp(),
+      origem: 'troca_telefone',
+      versao: null,
+      telefone: telAntigoNorm || null,
+      texto: null,
+    });
+  }
+  batch.update(ref, upd);
+  await batch.commit();
+  console.log(`[minhaConta] dados atualizados (telefone trocado: ${trocouTelefone}, aceite desligado: ${aceiteDesligado}).`);
+  return { ok: true, aceiteDesligado, trocouTelefone };
 });
 
 /**

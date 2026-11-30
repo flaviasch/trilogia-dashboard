@@ -745,6 +745,7 @@
       <a href="notas-pj.html" id="linkDashboardPJ" style="display:none; color:var(--gold); font-size:.85rem; font-weight:600; text-decoration:none; margin-right:16px; opacity:.85;">🏢 Dashboard PJ</a>
       <a href="clube.html" class="link-clube link-jornada-nav" style="display:none; color:var(--gold); font-size:.85rem; font-weight:600; text-decoration:none; margin-right:16px; opacity:.85;">★ Clube</a>
       <a href="jornada.html" id="linkJornadaTop" class="link-jornada-nav" style="color:var(--gold); font-size:.85rem; font-weight:600; text-decoration:none; opacity:.85;">Minha Jornada</a>
+      <a href="conta.html" id="linkMinhaConta" class="btn-logout" title="Minha conta" style="display:none; text-decoration:none; margin-right:4px;">👤 Minha conta</a>
       <span class="user-name" id="userDisplayName"></span>
       <button id="btnTheme" class="btn-logout" onclick="toggleTheme()" title="Mudar para tema claro" style="margin-right:4px;">☀️</button>
       <button class="btn-logout" id="btnLogout">Sair</button>
@@ -1258,6 +1259,10 @@ async function init(user) {
         }
       } catch (_) { /* sem sessionStorage: segue na home */ }
       document.getElementById('userDisplayName').textContent = user.displayName || user.email;
+      // Minha conta (30/11/2026): em teste só para estas contas (o servidor também confere).
+      if (!VIEW_AS_UID && ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'].includes(String(user.email || '').toLowerCase())) {
+        document.getElementById('linkMinhaConta').style.display = 'inline-block';
+      }
       let admin = await isAdmin();
       if (admin) document.getElementById('linkAdmin').style.display = 'inline';
 
@@ -1711,7 +1716,8 @@ async function init(user) {
 
       const hora = new Date().getHours();
       const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
-      const nomeExibido = (viewAsUid && data.nome) ? data.nome : (user.displayName || user.email);
+      // "Como quer ser chamada" (Minha conta) tem prioridade.
+      const nomeExibido = data.apelido || ((viewAsUid && data.nome) ? data.nome : (user.displayName || user.email));
       document.getElementById('greetingText').textContent = `${saudacao}, ${nomeExibido}.`;
 
       if (data.inicio) {
