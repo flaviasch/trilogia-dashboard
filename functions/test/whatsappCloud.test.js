@@ -236,7 +236,7 @@ test('parametrosTemplate: ordem e quantidade de cada template, todos válidos pa
   assert.deepEqual(f, ['Ana', 'novembro de 2026', '72', 'completar o aporte da reserva']);
   assert.equal(W.parametrosTemplate('fechamento_mensal', { nome: 'Ana', mesNome: 'x', nota: null, prioridade: null })[2], 'sem nota');
   for (const [nome, campos] of Object.entries(W.TEMPLATES)) {
-    const p = W.parametrosTemplate(nome, { nome: 'Ana', mesNome: 'dezembro de 2026', nota: 50, prioridade: { codigo: 'fechar-conta' } });
+    const p = W.parametrosTemplate(nome, { nome: 'Ana', mesNome: 'dezembro de 2026', nota: 50, prioridade: { codigo: 'fechar-conta' }, empresa: 'Studio Ana', vencimentos: { contasAPagar: 1 } });
     assert.equal(p.length, campos.length);
     assert.ok(p.every(W.validarParametroTemplate), nome);
   }
@@ -255,4 +255,20 @@ test('parametrosTemplate usa o apelido (Minha conta) no lugar do primeiro nome',
   assert.deepEqual(W.parametrosTemplate('lembrete_orcamento', { nome: 'Luciana Kawahara', apelido: 'Lu', mesNome: 'dezembro de 2026' }), ['Lu', 'dezembro de 2026']);
   assert.equal(W.parametrosTemplate('lembrete_aporte', { nome: 'Ana', apelido: '  Aninha\n ', mesNome: 'x' })[0], 'Aninha');
   assert.equal(W.parametrosTemplate('lembrete_aporte', { nome: 'Ana Souza', apelido: '', mesNome: 'x' })[0], 'Ana');
+});
+
+// ── PJ (30/11/2026) ──────────────────────────────────────────────────────────
+
+test('resumoVencimentos: só quantidades, singular e plural, "e" no fim', () => {
+  assert.equal(W.resumoVencimentos({ contasAPagar: 2, impostos: 1, contasAReceber: 1 }), '2 contas a pagar, 1 imposto e 1 recebimento');
+  assert.equal(W.resumoVencimentos({ contasAPagar: 1 }), '1 conta a pagar');
+  assert.equal(W.resumoVencimentos({ impostos: 3, contasAReceber: 2 }), '3 impostos e 2 recebimentos');
+  assert.equal(W.resumoVencimentos({}), '');
+});
+
+test('parametrosTemplate PJ: empresa, apelido e vencimentos na ordem certa', () => {
+  assert.deepEqual(W.parametrosTemplate('caixa_baixo_pj', { nome: 'Ana Souza', empresa: 'Studio\nAna' }), ['Ana', 'Studio Ana']);
+  assert.deepEqual(W.parametrosTemplate('caixa_desatualizado_pj', { nome: 'Ana', apelido: 'Aninha', empresa: '' }), ['Aninha', 'sua empresa']);
+  assert.deepEqual(W.parametrosTemplate('vencimentos_hoje_pj', { nome: 'Ana', empresa: 'Studio Ana', vencimentos: { contasAPagar: 2, impostos: 1 } }), ['Ana', 'Studio Ana', '2 contas a pagar e 1 imposto']);
+  assert.deepEqual(W.parametrosTemplate('fechamento_mensal_pj', { nome: 'Ana', mesNome: 'novembro de 2026', empresa: 'Studio Ana' }), ['Ana', 'novembro de 2026', 'Studio Ana']);
 });

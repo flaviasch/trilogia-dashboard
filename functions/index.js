@@ -11883,11 +11883,12 @@ async function _destinatariaTitularPJ(uid, conta) {
 const DIAS_SALDO_CAIXA_DESATUALIZADO_PJ = 15;
 
 exports.notifCaixaBaixoPJ = onSchedule(
-  { schedule: '0 8 * * 1', timeZone: 'America/Sao_Paulo', secrets: [...SECRETS_EMAIL, ...SECRETS_PUSH] },
+  { schedule: '0 8 * * 1', timeZone: 'America/Sao_Paulo', secrets: [...SECRETS_EMAIL, ...SECRETS_PUSH, ...SECRETS_WHATSAPP] },
   comMonitoramento('notifCaixaBaixoPJ', async () => {
     if (await jaExecutouHoje('notifCaixaBaixoPJ')) return;
 
     const contasSnap = await db.collection('contasPJ').get();
+    const cfgWhatsapp = await _lerCfgWhatsapp();
     const brl = (v) => (v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
     for (const contaDoc of contasSnap.docs) {
@@ -11927,6 +11928,15 @@ exports.notifCaixaBaixoPJ = onSchedule(
           console.warn(`[notifCaixaBaixoPJ] e-mail falhou para ${uid}:`, e.message);
         }
 
+        // WhatsApp depois do e-mail, sem valores (só aceite + config liberando).
+        if (cfgWhatsapp.modo !== 'off') {
+          const titular = await _waTitularPJ(uid).catch(() => null);
+          if (titular) {
+            await _waEnviarLembrete(titular, desatualizado ? 'caixa_desatualizado_pj' : 'caixa_baixo_pj',
+              { empresa: conta.nomeEmpresa || '' }, cfgWhatsapp);
+          }
+        }
+
         // Push fora do escopo da fatia 0: mantido como era, só no alerta de
         // caixa baixo (chega a quem tem push cadastrado pelo PF).
         if (!desatualizado) {
@@ -11954,11 +11964,12 @@ exports.notifCaixaBaixoPJ = onSchedule(
  * por natureza "hoje ou não hoje".
  */
 exports.notifVencimentosDiaPJ = onSchedule(
-  { schedule: '0 8 * * *', timeZone: 'America/Sao_Paulo', secrets: SECRETS_EMAIL },
+  { schedule: '0 8 * * *', timeZone: 'America/Sao_Paulo', secrets: [...SECRETS_EMAIL, ...SECRETS_WHATSAPP] },
   comMonitoramento('notifVencimentosDiaPJ', async () => {
     if (await jaExecutouHoje('notifVencimentosDiaPJ')) return;
 
     const contasSnap = await db.collection('contasPJ').get();
+    const cfgWhatsapp = await _lerCfgWhatsapp();
     for (const contaDoc of contasSnap.docs) {
       const uid = contaDoc.id;
       try {
@@ -11975,6 +11986,17 @@ exports.notifVencimentosDiaPJ = onSchedule(
           subject: 'Vencimentos de hoje na sua empresa',
           html:    emailVencimentosHojePJ(_primeiroNome(dest.nome, ''), contasAPagar, impostos, contasAReceber),
         }).catch(e => console.warn(`[notifVencimentosDiaPJ] e-mail falhou para ${uid}:`, e.message));
+
+        // WhatsApp depois do e-mail, só com as quantidades (sem valores).
+        if (cfgWhatsapp.modo !== 'off') {
+          const titular = await _waTitularPJ(uid).catch(() => null);
+          if (titular) {
+            await _waEnviarLembrete(titular, 'vencimentos_hoje_pj', {
+              empresa: contaDoc.data().nomeEmpresa || '',
+              vencimentos: { contasAPagar: contasAPagar.length, impostos: impostos.length, contasAReceber: contasAReceber.length },
+            }, cfgWhatsapp);
+          }
+        }
       } catch (err) {
         console.warn(`[notifVencimentosDiaPJ] erro ao processar ${uid}:`, err.message);
       }
@@ -15183,6 +15205,17 @@ async function _waEnviarLembrete(m, template, dados, cfg) {
     console.warn(`[whatsappEnvio] ${template} falhou:`, err.message);
     return { enviado: false, motivo: 'excecao' };
   }
+}
+
+/**
+ * WhatsApp da PJ: um aceite vale para PF e PJ (decisão da Flávia, 30/11/2026).
+ * A titular PJ usa o aceite, o celular e o apelido do doc mentoradas do mesmo
+ * uid. Conta só PJ (sem mentoradas) ainda não recebe: o convite no Dashboard PJ
+ * fica para quando entrar a primeira cliente só PJ.
+ */
+async function _waTitularPJ(uid) {
+  const snap = await db.collection('mentoradas').doc(uid).get();
+  return snap.exists ? { id: uid, ...snap.data() } : null;
 }
 
 // ─── Minha conta (conta.html, 30/11/2026) ────────────────────────────────────

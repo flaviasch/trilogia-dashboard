@@ -256,6 +256,11 @@ const TEMPLATES = {
   lembrete_orcamento: ['primeiroNome', 'mesNome'],
   fechamento_mensal:  ['primeiroNome', 'mesNome', 'nota', 'prioridade'],
   lembrete_aporte:    ['primeiroNome', 'mesNome'],
+  // PJ (aprovados pela Flávia em 30/11/2026; empresa = contasPJ.nomeEmpresa)
+  caixa_baixo_pj:         ['primeiroNome', 'empresa'],
+  caixa_desatualizado_pj: ['primeiroNome', 'empresa'],
+  vencimentos_hoje_pj:    ['primeiroNome', 'empresa', 'resumoVencimentos'],
+  fechamento_mensal_pj:   ['primeiroNome', 'mesNome', 'empresa'],
 };
 
 const OPT_IN_VERSAO = '2026-11-29';
@@ -307,6 +312,21 @@ function prioridadeCurta(prioridade, nomeCategoria) {
 }
 
 /**
+ * Vencimentos de hoje da PJ só em quantidades, sem valores:
+ * { contasAPagar: 2, impostos: 1, contasAReceber: 1 } →
+ * '2 contas a pagar, 1 imposto e 1 recebimento'. Nada vencendo → ''.
+ */
+function resumoVencimentos({ contasAPagar = 0, impostos = 0, contasAReceber = 0 } = {}) {
+  const n = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  const partes = [];
+  if (n(contasAPagar)) partes.push(`${n(contasAPagar)} ${n(contasAPagar) === 1 ? 'conta a pagar' : 'contas a pagar'}`);
+  if (n(impostos)) partes.push(`${n(impostos)} ${n(impostos) === 1 ? 'imposto' : 'impostos'}`);
+  if (n(contasAReceber)) partes.push(`${n(contasAReceber)} ${n(contasAReceber) === 1 ? 'recebimento' : 'recebimentos'}`);
+  if (partes.length <= 1) return partes.join('');
+  return partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1];
+}
+
+/**
  * Lista de variáveis na ordem do template. Lança se o template não existir.
  * dados: { nome, apelido, mesNome, nota (número ou null), prioridade, nomeCategoria }
  */
@@ -320,6 +340,8 @@ function parametrosTemplate(template, dados = {}) {
     mesNome: _limparVariavel(dados.mesNome, 40),
     nota: Number.isFinite(Number(dados.nota)) && dados.nota !== null && dados.nota !== '' ? String(Math.round(Number(dados.nota))) : 'sem nota',
     prioridade: prioridadeCurta(dados.prioridade, dados.nomeCategoria),
+    empresa: _limparVariavel(dados.empresa, 60) || 'sua empresa',
+    resumoVencimentos: _limparVariavel(resumoVencimentos(dados.vencimentos), 120),
   };
   return campos.map(c => valores[c]);
 }
@@ -334,6 +356,7 @@ module.exports = {
   primeiroNome,
   prioridadeCurta,
   parametrosTemplate,
+  resumoVencimentos,
   JANELA_ATENDIMENTO_MS,
   normalizarTelefone,
   mascararTelefone,
