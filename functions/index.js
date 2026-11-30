@@ -115,14 +115,19 @@ const db = admin.firestore();
 // ─── Helpers internos ─────────────────────────────────────────────────────────
 /**
  * Nome usado nos e-mails e mensagens: o apelido de "Minha conta" quando existir,
- * senão o nome do cadastro (decisão da Flávia, 30/11/2026). Os templates do
+ * senão o primeiro nome do cadastro (decisão da Flávia, 30/11/2026). Os templates do
  * mailer pegam a primeira palavra do nome; os espaços do apelido viram espaço
  * inseparável para um apelido de duas palavras ("Ana Lu") não ser cortado.
  */
 function _nomeTratamento(m, padrao = 'mentorada') {
   const apelido = String((m && m.apelido) || '').replace(/\s+/g, ' ').trim();
   if (apelido) return apelido.replace(/ /g, '\u00A0');
-  return (m && m.nome) || padrao;
+  return _primeiroNome(m && m.nome, padrao);
+}
+
+/** Primeira palavra do nome do cadastro (padrão dos e-mails sem apelido, 30/11/2026). */
+function _primeiroNome(nome, padrao = 'mentorada') {
+  return String(nome || '').trim().split(/\s+/)[0] || padrao;
 }
 
 function maskEmail(e) {
@@ -4720,7 +4725,7 @@ exports.createMentorada = onCall({ secrets: SECRETS_ALL }, async (request) => {
     await sendEmail({
       to:      email,
       subject: 'Bem-vinda ao Dashboard Trilogia',
-      html:    emailBoasVindas(nome),
+      html:    emailBoasVindas(_primeiroNome(nome)),
     });
     emailEnviado = true;
   } catch (err) {
@@ -5062,7 +5067,7 @@ exports.reenviarAcesso = onCall({ secrets: ['GMAIL_APP_PASSWORD'] }, async (requ
     await sendEmail({
       to: userRecord.email,
       subject: 'Seu link de acesso — Dashboard Trilogia',
-      html: emailReenvioAcesso(nome, link),
+      html: emailReenvioAcesso(_primeiroNome(nome), link),
     });
     return { ok: true, emailEnviado: true };
   } catch (err) {
@@ -5115,7 +5120,7 @@ exports.solicitarRedefinicaoSenha = onCall({ secrets: SECRETS_EMAIL }, async (re
     await sendEmail({
       to: userRecord.email,
       subject: 'Seu link de acesso — Dashboard Trilogia',
-      html: emailReenvioAcesso(nome, link),
+      html: emailReenvioAcesso(_primeiroNome(nome), link),
     });
     console.log(`[solicitarRedefinicaoSenha] e-mail enviado para ${maskEmail(emailNorm)}`);
   } catch (err) {
@@ -6374,7 +6379,7 @@ exports.kiwifyWebhook = onRequest({ cors: false, secrets: [...SECRETS_ALL, sKiwi
         const senhaPJ = Math.random().toString(36).slice(-8) + 'Aa1!';
         userRecordPJ = await admin.auth().createUser({ email, password: senhaPJ, displayName: nomeClientePJ });
         try {
-          await sendEmail({ to: email, subject: 'Bem-vinda ao Dashboard PJ', html: emailBoasVindas(nomeClientePJ, 'dashboard-pj') });
+          await sendEmail({ to: email, subject: 'Bem-vinda ao Dashboard PJ', html: emailBoasVindas(_primeiroNome(nomeClientePJ), 'dashboard-pj') });
         } catch (err) {
           console.error(`[kiwify] Falha no e-mail de boas-vindas PJ para ${maskEmail(email)}:`, err.message);
         }
@@ -6514,7 +6519,7 @@ exports.kiwifyWebhook = onRequest({ cors: false, secrets: [...SECRETS_ALL, sKiwi
         const assuntoBoasVindas  = contextoBoasVindas === 'raio-x'
           ? 'Bem-vinda ao seu Raio-X Financeiro'
           : 'Bem-vinda ao Dashboard Trilogia';
-        await sendEmail({ to: email, subject: assuntoBoasVindas, html: emailBoasVindas(nomeCliente, contextoBoasVindas) });
+        await sendEmail({ to: email, subject: assuntoBoasVindas, html: emailBoasVindas(_primeiroNome(nomeCliente), contextoBoasVindas) });
       } catch (err) {
         console.error(`[kiwify] Falha no e-mail de boas-vindas para ${maskEmail(email)}:`, err.message);
       }
@@ -9064,7 +9069,7 @@ exports.criarUsuarioSecundarioPJ = onCall({ secrets: SECRETS_EMAIL }, async (req
     await sendEmail({
       to: emailNorm,
       subject: `Você foi convidada para o Dashboard PJ — ${nomeEmpresa}`,
-      html: emailConviteUsuarioSecundarioPJ(nome.trim(), nomeEmpresa, link),
+      html: emailConviteUsuarioSecundarioPJ(_primeiroNome(nome, ''), nomeEmpresa, link),
     });
   } catch (err) {
     console.error(`[criarUsuarioSecundarioPJ] Falha ao enviar convite (uid=${userRecord.uid}):`, err.message);
@@ -9225,7 +9230,7 @@ exports.criarContaPJ = onCall({ secrets: SECRETS_EMAIL }, async (request) => {
     await sendEmail({
       to:      email,
       subject: 'Bem-vinda ao Dashboard PJ',
-      html:    emailBoasVindas(nome, jaTinhaLogin ? 'dashboard-pj-existente' : 'dashboard-pj'),
+      html:    emailBoasVindas(_primeiroNome(nome), jaTinhaLogin ? 'dashboard-pj-existente' : 'dashboard-pj'),
     });
     emailEnviado = true;
   } catch (err) {
@@ -11890,7 +11895,7 @@ exports.notifCaixaBaixoPJ = onSchedule(
           await sendEmail({
             to:      dest.email,
             subject: desatualizado ? 'Atualize o saldo de caixa da sua empresa' : 'Seu caixa está abaixo da reserva mínima',
-            html:    emailCaixaBaixoPJ(dest.nome, saldo, minimo, informadoEm, desatualizado),
+            html:    emailCaixaBaixoPJ(_primeiroNome(dest.nome, ''), saldo, minimo, informadoEm, desatualizado),
           });
           if (desatualizado) {
             await contaDoc.ref.set({ caixaAtualizacaoPedidaPara: chaveSaldo }, { merge: true });
@@ -11945,7 +11950,7 @@ exports.notifVencimentosDiaPJ = onSchedule(
         await sendEmail({
           to:      dest.email,
           subject: 'Vencimentos de hoje na sua empresa',
-          html:    emailVencimentosHojePJ(dest.nome, contasAPagar, impostos, contasAReceber),
+          html:    emailVencimentosHojePJ(_primeiroNome(dest.nome, ''), contasAPagar, impostos, contasAReceber),
         }).catch(e => console.warn(`[notifVencimentosDiaPJ] e-mail falhou para ${uid}:`, e.message));
       } catch (err) {
         console.warn(`[notifVencimentosDiaPJ] erro ao processar ${uid}:`, err.message);
@@ -12267,7 +12272,7 @@ exports.anunciarPoliticaPrivacidadeNov2026 = onCall({ secrets: SECRETS_EMAIL, ti
   let enviados = 0, erros = 0;
   for (const d of lista) {
     try {
-      await sendEmail({ to: d.email, subject, html: emailPoliticaPrivacidadeNov2026(d.nome) });
+      await sendEmail({ to: d.email, subject, html: emailPoliticaPrivacidadeNov2026(_nomeTratamento(d)) });
       enviados++;
     } catch (err) {
       console.error(`[anunciarPoliticaPrivacidadeNov2026] Erro ao enviar para ${maskEmail(d.email)}:`, err.message);
@@ -12329,7 +12334,7 @@ exports.anunciarTrilogiaTesteNov2026 = onCall({ secrets: SECRETS_EMAIL, timeoutS
   let enviados = 0, erros = 0;
   for (const d of lista) {
     try {
-      await sendEmail({ to: d.email, subject, html: emailTrilogiaTesteNov2026(d.nome) });
+      await sendEmail({ to: d.email, subject, html: emailTrilogiaTesteNov2026(_nomeTratamento(d)) });
       enviados++;
     } catch (err) {
       console.error(`[anunciarTrilogiaTesteNov2026] Erro ao enviar para ${maskEmail(d.email)}:`, err.message);
