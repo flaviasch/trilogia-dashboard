@@ -358,12 +358,14 @@ async function marcarEnviado(nomeFuncao) {
  * Limpa automaticamente subscriptions inválidas (410 Gone).
  * Requer que sVapidPub e sVapidPriv estejam nos secrets da função chamadora.
  */
+// As chaves VAPID passam por trim(): a versão 1 dos secrets foi gravada com
+// quebra de linha no fim e todo push falhava desde 30/05/2026 (achado 30/11/2026).
 async function sendPushToUid(uid, payload) {
   const webpush = require('web-push');
   webpush.setVapidDetails(
     'mailto:flaviasch@gmail.com',
-    sVapidPub.value(),
-    sVapidPriv.value(),
+    sVapidPub.value().trim(),
+    sVapidPriv.value().trim(),
   );
 
   const snap = await db.collection('mentoradas').doc(uid)
@@ -391,8 +393,8 @@ async function sendPushToAtivas(payload) {
   const webpush = require('web-push');
   webpush.setVapidDetails(
     'mailto:flaviasch@gmail.com',
-    sVapidPub.value(),
-    sVapidPriv.value(),
+    sVapidPub.value().trim(),
+    sVapidPriv.value().trim(),
   );
 
   const payloadStr = JSON.stringify(payload);
