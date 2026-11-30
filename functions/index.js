@@ -113,6 +113,18 @@ admin.initializeApp();
 const db = admin.firestore();
 
 // ─── Helpers internos ─────────────────────────────────────────────────────────
+/**
+ * Nome usado nos e-mails e mensagens: o apelido de "Minha conta" quando existir,
+ * senão o nome do cadastro (decisão da Flávia, 30/11/2026). Os templates do
+ * mailer pegam a primeira palavra do nome; os espaços do apelido viram espaço
+ * inseparável para um apelido de duas palavras ("Ana Lu") não ser cortado.
+ */
+function _nomeTratamento(m, padrao = 'mentorada') {
+  const apelido = String((m && m.apelido) || '').replace(/\s+/g, ' ').trim();
+  if (apelido) return apelido.replace(/ /g, '\u00A0');
+  return (m && m.nome) || padrao;
+}
+
 function maskEmail(e) {
   if (!e) return '';
   const s = String(e);
@@ -4799,7 +4811,7 @@ exports.updateMentorada = onCall({ secrets: [sGmail] }, async (request) => {
       sendEmail({
         to:      email,
         subject: 'Sua mentoria chegou ao fim — e sua jornada continua',
-        html:    emailUpgradeDashboard(nome || 'mentorada'),
+        html:    emailUpgradeDashboard(_nomeTratamento(snap.data() || {})),
       }).catch(e => console.warn('[updateMentorada] Falha ao enviar e-mail de upgrade:', e.message));
     }
   }
@@ -6797,7 +6809,7 @@ exports.notifAniversarioDia = onSchedule(
   }
 
   for (const m of aniversariantes) {
-    const nome      = m.nome || 'você';
+    const nome      = _nomeTratamento(m, 'você');
     const ehInativa = m.status === 'inativa';
 
     if (m.email) {
@@ -11277,7 +11289,7 @@ exports.previewFechamentoMensal = onCall({ secrets: [...SECRETS_EMAIL, sAnthropi
   if (!snap.exists) throw new HttpsError('not-found', 'Mentorada não encontrada.');
   const f = await _montarFechamentoMensal(uid, Number(mes), Number(ano), new Date());
   if (!f) return { ok: true, vazio: true };
-  const html = emailFechamentoMensal(snap.data().nome || 'mentorada', f.dados, f.texto);
+  const html = emailFechamentoMensal(_nomeTratamento(snap.data()), f.dados, f.texto);
   if (enviar === true) {
     const destino = request.auth && request.auth.token && request.auth.token.email;
     if (!destino) throw new HttpsError('failed-precondition', 'Seu login não tem e-mail para receber a prévia.');
@@ -11502,7 +11514,7 @@ async function _enviarFechamentoMesTodas(mes, ano) {
         await sendEmail({
           to:      m.email,
           subject: 'Que tal retomar o seu mês?',
-          html:    emailConviteRetomar(m.nome || 'mentorada', nomeMes, nomeMesAtual),
+          html:    emailConviteRetomar(_nomeTratamento(m), nomeMes, nomeMesAtual),
         });
         await db.collection('mentoradas').doc(m.id).update({
           conviteRetomarEnviadoEm: admin.firestore.FieldValue.serverTimestamp(),
@@ -11514,7 +11526,7 @@ async function _enviarFechamentoMesTodas(mes, ano) {
       await sendEmail({
         to:      m.email,
         subject: `Seu fechamento de ${nomeMes}`,
-        html:    emailFechamentoMensal(m.nome || 'mentorada', f.dados, f.texto),
+        html:    emailFechamentoMensal(_nomeTratamento(m), f.dados, f.texto),
       });
       await db.collection('mentoradas').doc(m.id).update({
         fechamentoEnviadoEm:   admin.firestore.FieldValue.serverTimestamp(),
@@ -11583,7 +11595,7 @@ exports.notifDia1 = onSchedule(
             tarefas.push(sendEmail({
               to:      m.email,
               subject: `Seu fechamento de ${nomeMesPrev}`,
-              html:    emailFechamentoMensal(m.nome || 'mentorada', f.dados, f.texto),
+              html:    emailFechamentoMensal(_nomeTratamento(m), f.dados, f.texto),
             }));
             fechamentoEnviado = true;
             // Registro para as métricas (retorno depois do e-mail). registrarAcesso guarda só o
@@ -11645,7 +11657,7 @@ exports.notifDia1 = onSchedule(
               to:      m.email,
               subject: `Seu resumo financeiro de ${nomeMesPrev}`,
               html:    emailRelatorioMensal(
-                m.nome || 'mentorada',
+                _nomeTratamento(m),
                 nomeMesPrev,
                 orc,
                 m.pl || 0,
@@ -11662,7 +11674,7 @@ exports.notifDia1 = onSchedule(
         tarefas.push(sendEmail({
           to:      m.email,
           subject: 'Que tal retomar o seu mês?',
-          html:    emailConviteRetomar(m.nome || 'mentorada', nomeMesPrev, nomesMes),
+          html:    emailConviteRetomar(_nomeTratamento(m), nomeMesPrev, nomesMes),
         }));
         db.collection('mentoradas').doc(m.id).update({
           conviteRetomarEnviadoEm: admin.firestore.FieldValue.serverTimestamp(),
@@ -11674,7 +11686,7 @@ exports.notifDia1 = onSchedule(
       if (!fechamentoEnviado && !conviteRetomar) tarefas.push(sendEmail({
         to:      m.email,
         subject: `Registre o orçamento de ${nomesMes}`,
-        html:    emailLembreteOrcamento(m.nome || 'mentorada', nomesMes),
+        html:    emailLembreteOrcamento(_nomeTratamento(m), nomesMes),
       }));
 
       // Perfil ausente → convite para cadastrar
@@ -11684,7 +11696,7 @@ exports.notifDia1 = onSchedule(
         tarefas.push(sendEmail({
           to:      m.email,
           subject: 'Configure seu perfil de investidor',
-          html:    emailSemPerfil(m.nome || 'mentorada'),
+          html:    emailSemPerfil(_nomeTratamento(m)),
         }));
       }
       // Perfil desatualizado (> 180 dias) → aviso de renovação
@@ -11695,7 +11707,7 @@ exports.notifDia1 = onSchedule(
           tarefas.push(sendEmail({
             to:      m.email,
             subject: 'Seu perfil de investidor precisa de revisão',
-            html:    emailRenovacaoPerfil(m.nome || 'mentorada', Math.floor(dias / 30)),
+            html:    emailRenovacaoPerfil(_nomeTratamento(m), Math.floor(dias / 30)),
           }));
         }
       }
@@ -11783,7 +11795,7 @@ exports.reemitirRelatorioMensal = onCall({ secrets: SECRETS_EMAIL }, async (requ
         to:      m.email,
         subject: `Correção: seu resumo financeiro de ${nomeMesAlvo}`,
         html:    emailRelatorioMensal(
-          m.nome || 'mentorada',
+          _nomeTratamento(m),
           nomeMesAlvo,
           orc,
           m.pl || 0,
@@ -11962,7 +11974,7 @@ exports.anunciarDiaDoCliente2026 = onCall({ secrets: SECRETS_EMAIL }, async (req
       await sendEmail({
         to:      m.email,
         subject: 'Feliz Dia do Cliente! 🎉',
-        html:    emailDiaDoCliente(m.nome || 'mentorada'),
+        html:    emailDiaDoCliente(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -11993,7 +12005,7 @@ exports.anunciarModoCasal2026 = onCall({ secrets: SECRETS_EMAIL }, async (reques
       await sendEmail({
         to:      m.email,
         subject: 'Chegou o Modo Casal no Dashboard',
-        html:    emailModoCasal2026(m.nome || 'mentorada'),
+        html:    emailModoCasal2026(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12023,7 +12035,7 @@ exports.anunciarModoCasalGestaoConjunta2026 = onCall({ secrets: SECRETS_EMAIL },
       await sendEmail({
         to:      m.email,
         subject: 'Antecipamos a gestão conjunta do Modo Casal',
-        html:    emailModoCasalGestaoConjunta2026(m.nome || 'mentorada'),
+        html:    emailModoCasalGestaoConjunta2026(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12052,7 +12064,7 @@ exports.anunciarNovidadesOut2026 = onCall({ secrets: SECRETS_EMAIL }, async (req
       await sendEmail({
         to:      m.email,
         subject: 'Tudo que melhoramos no seu Dashboard desde setembro',
-        html:    emailNovidadesOut2026(m.nome || 'mentorada'),
+        html:    emailNovidadesOut2026(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12081,7 +12093,7 @@ exports.anunciarNovidadesVisualNov2026 = onCall({ secrets: SECRETS_EMAIL }, asyn
       await sendEmail({
         to:      m.email,
         subject: 'Seu Dashboard está de cara nova ✨',
-        html:    emailNovidadesVisualNov2026(m.nome || 'mentorada'),
+        html:    emailNovidadesVisualNov2026(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12109,7 +12121,7 @@ exports.anunciarNovidadesNov2026 =onCall({ secrets: SECRETS_EMAIL }, async (requ
       await sendEmail({
         to:      m.email,
         subject: 'Novembro chegou com novidades no seu Dashboard',
-        html:    emailNovidadesNov2026(m.nome || 'mentorada'),
+        html:    emailNovidadesNov2026(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12138,7 +12150,7 @@ exports.anunciarPoliticaInvestimentosNov2026 = onCall({ secrets: SECRETS_EMAIL }
       await sendEmail({
         to:      m.email,
         subject: 'Revisamos a política de investimentos dos seus objetivos',
-        html:    emailPoliticaInvestimentosNov2026(m.nome || 'mentorada'),
+        html:    emailPoliticaInvestimentosNov2026(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12167,7 +12179,7 @@ exports.anunciarPoliticaPrivacidadeOut2026 = onCall({ secrets: SECRETS_EMAIL }, 
       await sendEmail({
         to:      m.email,
         subject: 'Atualizamos nossa Política de Privacidade',
-        html:    emailPoliticaPrivacidadeOut2026(m.nome || 'mentorada'),
+        html:    emailPoliticaPrivacidadeOut2026(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12345,7 +12357,7 @@ exports.comunicadoTecnico = onCall({ secrets: SECRETS_EMAIL }, async (request) =
       await sendEmail({
         to:      m.email,
         subject: 'Aviso sobre o Dashboard Trilogia',
-        html:    emailComunicadoTecnico(m.nome || 'mentorada'),
+        html:    emailComunicadoTecnico(_nomeTratamento(m)),
       });
       enviados++;
     } catch (err) {
@@ -12436,7 +12448,7 @@ exports.notifDia28 = onSchedule(
         await sendEmail({
           to:      m.email,
           subject: `Efetive o aporte de ${nomesMes}`,
-          html:    emailLembreteAporte(m.nome || 'mentorada', nomesMes),
+          html:    emailLembreteAporte(_nomeTratamento(m), nomesMes),
         }).catch(err => console.error(`Erro ao enviar aporte para ${m.email}:`, err));
       }
 
@@ -12444,7 +12456,7 @@ exports.notifDia28 = onSchedule(
       await sendEmail({
         to:      m.email,
         subject: `Configure o planejamento de ${nomeProxMes}`,
-        html:    emailLembretePlanejamento(m.nome || 'mentorada', nomeProxMes),
+        html:    emailLembretePlanejamento(_nomeTratamento(m), nomeProxMes),
       }).catch(err => console.error(`Erro ao enviar planejamento para ${m.email}:`, err));
     }
     console.log(`[notifDia28] aporte: ${mentoradas.length - pulouAporte} enviados, ${pulouAporte} pulados (já aportaram em ${mesKey})`);
@@ -12489,7 +12501,7 @@ exports.notifRetencao = onSchedule(
           sendEmail({
             to:      email,
             subject: 'Identificamos um atraso no seu pagamento',
-            html:    emailRetencaoDia1(nome || 'mentorada'),
+            html:    emailRetencaoDia1(_nomeTratamento(doc.data())),
           }).then(() =>
             doc.ref.update({ alertaEmailsEnviados: admin.firestore.FieldValue.arrayUnion(1) })
           )
@@ -12501,7 +12513,7 @@ exports.notifRetencao = onSchedule(
           sendEmail({
             to:      email,
             subject: 'Seu acesso ao Dashboard está em risco',
-            html:    emailRetencaoDia3(nome || 'mentorada'),
+            html:    emailRetencaoDia3(_nomeTratamento(doc.data())),
           }).then(() =>
             doc.ref.update({ alertaEmailsEnviados: admin.firestore.FieldValue.arrayUnion(3) })
           )
@@ -12513,7 +12525,7 @@ exports.notifRetencao = onSchedule(
           sendEmail({
             to:      email,
             subject: 'Último aviso — acesso será suspenso em breve',
-            html:    emailRetencaoDia7(nome || 'mentorada'),
+            html:    emailRetencaoDia7(_nomeTratamento(doc.data())),
           }).then(() =>
             doc.ref.update({ alertaEmailsEnviados: admin.firestore.FieldValue.arrayUnion(7) })
           )
@@ -12559,7 +12571,7 @@ exports.notifOnboardingParado = onSchedule(
         await sendEmail({
           to:      m.email,
           subject: 'Posso te ajudar a configurar o Dashboard?',
-          html:    emailOnboardingParado(m.nome || 'mentorada'),
+          html:    emailOnboardingParado(_nomeTratamento(m)),
         });
         await db.collection('mentoradas').doc(m.id).update({ onboardingParadoEmailEnviado: true });
         enviados++;
@@ -12599,7 +12611,7 @@ exports.notifMaioIR = onSchedule(
       await sendEmail({
         to:      m.email,
         subject: 'Atualize seu patrimônio com a declaração de IR',
-        html:    emailIR(m.nome || 'mentorada'),
+        html:    emailIR(_nomeTratamento(m)),
       }).catch(err => console.error(`Erro ao enviar IR para ${m.email}:`, err));
     }
     console.log(`[notifMaioIR] ${mentoradas.length - pulados} enviados, ${pulados} pulados (já importaram IR em ${anoKey})`);
@@ -12839,8 +12851,8 @@ exports.notifExpiracaoProxima = onSchedule(
         : 'Seu acesso ao Dashboard expira em 7 dias';
 
       const html = ehRaioX
-        ? emailUpgradeDashboard(m.nome || 'mentorada', 'raio-x', diasRestantes)
-        : emailExpiracaoProxima(m.nome || 'mentorada');
+        ? emailUpgradeDashboard(_nomeTratamento(m), 'raio-x', diasRestantes)
+        : emailExpiracaoProxima(_nomeTratamento(m));
 
       await sendEmail({ to: m.email, subject, html })
         .catch(err => console.error(`Erro ao enviar expiração para ${m.email}:`, err));
@@ -13707,7 +13719,7 @@ async function notificarNovoConteudoClube(item) {
       await sendEmail({
         to:      m.email,
         subject: `Novidade no Clube: ${item.titulo}`,
-        html:    emailNovoConteudoClube(m.nome || 'mentorada', item),
+        html:    emailNovoConteudoClube(_nomeTratamento(m), item),
       });
       enviados++;
     } catch (err) {

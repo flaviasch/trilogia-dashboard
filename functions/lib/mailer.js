@@ -170,7 +170,7 @@ function emailLembreteOrcamento(nome, nomeMes) {
  * orçamento para essas pessoas quando o fechamento está ligado.
  */
 function emailConviteRetomar(nome, nomeMesPrev, nomeMesAtual) {
-  const primeiroNome = String(nome || '').trim().split(/\s+/)[0] || 'mentorada';
+  const primeiroNome = String(nome || '').trim().split(/ +/)[0] || 'mentorada';
   return layout(`
     <h2 style="${S.h2}">Que tal retomar o seu mês?</h2>
     <p style="${S.p}">Olá, ${primeiroNome}!</p>
@@ -1359,7 +1359,7 @@ function emailFechamentoMensal(nome, d, textoLeitura) {
 
   return layout(`
     <h2 style="${S.h2}">Seu fechamento de ${esc(d.mesNome)}</h2>
-    <p style="${S.p}">Olá, ${esc(String(nome || '').trim().split(/\s+/)[0] || 'mentorada')}! Esta é a leitura do seu mês.</p>
+    <p style="${S.p}">Olá, ${esc(String(nome || '').trim().split(/ +/)[0] || 'mentorada')}! Esta é a leitura do seu mês.</p>
     <p style="${S.p}">${esc(textoLeitura)}</p>
 
     ${blocoNota}
