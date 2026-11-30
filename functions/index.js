@@ -15014,7 +15014,8 @@ exports.getWhatsappStatus = onCall({}, async (request) => {
     // Fora do grupo de teste (ou sem telefone válido em modo teste): card escondido.
     // Em modo 'on' sem telefone, mostra o card pedindo o cadastro do número.
     if (cfg.modo === 'on') {
-      return { disponivel: true, temTelefone: false, optIn: false, texto: null, versao: whatsappCloud.OPT_IN_VERSAO };
+      return { disponivel: true, temTelefone: false, optIn: false, texto: null, versao: whatsappCloud.OPT_IN_VERSAO,
+        mostrarConvite: _waMostrarConvite(m), textoModelo: whatsappCloud.textoOptIn('{telefone}') };
     }
     return { disponivel: false };
   }
@@ -15027,14 +15028,30 @@ exports.getWhatsappStatus = onCall({}, async (request) => {
     optInEm: m.whatsappOptInEm?.toDate ? m.whatsappOptInEm.toDate().toISOString() : null,
     optInOrigem: m.whatsappOptInOrigem || null,
     texto: whatsappCloud.textoOptIn(telefone),
+    textoModelo: whatsappCloud.textoOptIn('{telefone}'),
     versao: whatsappCloud.OPT_IN_VERSAO,
+    mostrarConvite: _waMostrarConvite(m),
   };
 });
+
+/**
+ * Convite do WhatsApp na home (30/11/2026): aparece uma vez, depois do aceite da
+ * LGPD, para quem ainda não aceitou e nunca respondeu. Quem saiu por SAIR ou
+ * já decidiu no perfil / Minha conta não é convidada de novo.
+ */
+function _waMostrarConvite(m) {
+  if (m.whatsappOptIn === true) return false;
+  if (m.whatsappConviteRespondidoEm) return false;
+  if (m.whatsappOptInOrigem) return false; // já decidiu em algum lugar (perfil, conta, SAIR, troca de número)
+  return true;
+}
 
 exports.salvarWhatsappOptIn = onCall({}, async (request) => {
   const auth = requireAuth(request);
   const uid = request.data?.uid;
   const optIn = request.data?.optIn;
+  const origem = ['perfil', 'conta', 'convite'].includes(request.data?.origem) ? request.data.origem : 'perfil';
+  const telefoneInformado = request.data?.telefone;
   if (!uid || typeof optIn !== 'boolean') throw new HttpsError('invalid-argument', 'uid e optIn (true/false) são obrigatórios.');
   // Consentimento é da titular: admin no "ver como" não marca nem desmarca.
   if (auth.uid !== uid) throw new HttpsError('permission-denied', 'Só a titular da conta pode alterar o aceite do WhatsApp.');
@@ -15044,7 +15061,14 @@ exports.salvarWhatsappOptIn = onCall({}, async (request) => {
   const [snap, cfg] = await Promise.all([ref.get(), _lerCfgWhatsapp()]);
   if (!snap.exists) throw new HttpsError('not-found', 'Conta não encontrada.');
   const m = snap.data() || {};
-  const telefone = whatsappCloud.normalizarTelefone(m.telefone);
+  let telefone = whatsappCloud.normalizarTelefone(m.telefone);
+  // No convite a pessoa pode digitar o celular (quem não tem no cadastro ou quer outro).
+  let telefoneAlterado = false;
+  if (optIn && telefoneInformado != null && String(telefoneInformado).trim() !== '') {
+    const n = whatsappCloud.normalizarTelefone(telefoneInformado);
+    if (!n) throw new HttpsError('invalid-argument', 'Celular inválido. Use DDD + celular com 9 dígitos, por exemplo (11) 91234-5678.');
+    if (n !== telefone) { telefone = n; telefoneAlterado = true; }
+  }
   if (optIn) {
     if (!telefone) throw new HttpsError('failed-precondition', 'Não há telefone celular válido no seu cadastro.');
     if (!_whatsappPermitido(cfg, telefone)) throw new HttpsError('failed-precondition', 'Os lembretes por WhatsApp ainda não estão disponíveis para a sua conta.');
@@ -15052,25 +15076,28 @@ exports.salvarWhatsappOptIn = onCall({}, async (request) => {
 
   const agora = admin.firestore.FieldValue.serverTimestamp();
   const batch = db.batch();
-  batch.update(ref, {
+  const updOptIn = {
     whatsappOptIn: optIn,
     whatsappOptInEm: agora,
-    whatsappOptInOrigem: 'perfil',
+    whatsappOptInOrigem: origem,
+    whatsappConviteRespondidoEm: agora,
     whatsappOptInVersao: optIn ? whatsappCloud.OPT_IN_VERSAO : (m.whatsappOptInVersao || null),
     whatsappOptInTelefone: optIn ? telefone : (m.whatsappOptInTelefone || null),
-  });
+  };
+  if (telefoneAlterado) updOptIn.telefone = telefone.slice(2); // 11 dígitos, mesmo formato do admin
+  batch.update(ref, updOptIn);
   // Histórico do consentimento (prova do aceite e da saída). Apagado junto com a
   // conta pelo recursiveDelete do deletarMentorada.
   batch.set(ref.collection('whatsappConsentimentos').doc(), {
     optIn,
     em: agora,
-    origem: 'perfil',
+    origem,
     versao: whatsappCloud.OPT_IN_VERSAO,
     telefone: telefone || null,
     texto: optIn ? whatsappCloud.textoOptIn(whatsappCloud.formatarTelefone(telefone)) : null,
   });
   await batch.commit();
-  console.log(`[whatsappOptIn] ${optIn ? 'aceite' : 'saída'} pelo perfil (${whatsappCloud.mascararTelefone(telefone)}).`);
+  console.log(`[whatsappOptIn] ${optIn ? 'aceite' : 'saída'} (${origem}) ${whatsappCloud.mascararTelefone(telefone)}${telefoneAlterado ? ', celular atualizado' : ''}.`);
   return { ok: true, optIn };
 });
 

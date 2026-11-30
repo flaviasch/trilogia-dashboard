@@ -485,7 +485,7 @@
 
   <script type="module">
     import { auth } from './js/firebase-config.js';
-    import { getMinhaConta, salvarMinhaConta, getWhatsappStatus, salvarWhatsappOptIn, exportarMeusDados, setViewAsUid } from './js/api.js?v=97';
+    import { getMinhaConta, salvarMinhaConta, getWhatsappStatus, salvarWhatsappOptIn, exportarMeusDados, setViewAsUid } from './js/api.js?v=98';
     import { isAdmin } from './js/admin-guard.js';
     import {
       onAuthStateChanged,
@@ -639,7 +639,7 @@
         status.textContent = 'Salvando...';
         status.style.color = '';
         try {
-          await salvarWhatsappOptIn(quer);
+          await salvarWhatsappOptIn(quer, { origem: 'conta' });
           status.textContent = quer ? 'Ativado. Você vai receber os lembretes por WhatsApp.' : 'Desativado. Você não vai mais receber lembretes por WhatsApp.';
           status.style.color = '#4ade80';
         } catch (err) {

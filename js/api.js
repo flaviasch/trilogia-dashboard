@@ -1575,9 +1575,12 @@ export async function getWhatsappStatus() {
   return call('getWhatsappStatus')({ uid: uidAtual() });
 }
 
-/** Só a titular: admin no "ver como" recebe permission-denied. */
-export async function salvarWhatsappOptIn(optIn) {
-  return call('salvarWhatsappOptIn')({ uid: uidAtual(), optIn: !!optIn });
+/**
+ * Só a titular: admin no "ver como" recebe permission-denied.
+ * extra: { origem: 'perfil'|'conta'|'convite', telefone? } (telefone só no convite).
+ */
+export async function salvarWhatsappOptIn(optIn, extra = {}) {
+  return call('salvarWhatsappOptIn')({ uid: uidAtual(), optIn: !!optIn, ...extra });
 }
 
 // ─── Minha conta ─────────────────────────────────────────────────────────────

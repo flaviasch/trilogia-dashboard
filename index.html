@@ -1053,7 +1053,7 @@
       return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
     }
     import { auth } from './js/firebase-config.js';
-    import { getDashboard, getDashboardHome, getOrcamento, saveOrcamento, getPatrimonio, getRecorrentes, getCartoes, getFaturaEstados, bootstrapAdmin, aceitarLGPD, savePushSubscription, registrarEvento, msgErro, getFixasPuladasServidor, getContaPJ, getStatusVinculo, convidarParceiro, desvincular, getDashboardCasal, getContas, getSaldosConta } from './js/api.js?v=66';
+    import { getDashboard, getDashboardHome, getOrcamento, saveOrcamento, getPatrimonio, getRecorrentes, getCartoes, getFaturaEstados, bootstrapAdmin, aceitarLGPD, savePushSubscription, registrarEvento, msgErro, getFixasPuladasServidor, getContaPJ, getStatusVinculo, convidarParceiro, desvincular, getDashboardCasal, getContas, getSaldosConta, getWhatsappStatus, salvarWhatsappOptIn } from './js/api.js?v=98';
     import { isAdmin } from './js/admin-guard.js';
     import { toast, setLoading } from './js/ui.js';
     import { calcularAgregadosOrcamento, CONTA_PRINCIPAL_ID } from './js/orcamento-calc.js';
@@ -1426,7 +1426,56 @@ async function init(user) {
         await aceitarLGPD(); // persiste no servidor (lgpdAceite + lgpdAceiteData + lgpdVersao)
         localStorage.setItem(LGPD_VERSAO_KEY, LGPD_VERSAO); // só marca a versão se o servidor gravou
       } catch { /* continua mesmo se falhar: o modal volta no próximo acesso */ }
+      verificarConviteWhatsapp();
     });
+
+    // ─── Convite do WhatsApp (30/11/2026) ───────────────────────────────────
+    // Uma vez só, depois da LGPD, para quem ainda não aceitou nem respondeu.
+    // O servidor decide (config/whatsapp + histórico da conta); aqui só mostra.
+    let _waConviteSt = null;
+    async function verificarConviteWhatsapp() {
+      if (VIEW_AS_UID) return; // admin no "ver como" não responde no lugar da mentorada
+      const uid = auth.currentUser?.uid;
+      if (!uid || localStorage.getItem(`wa_convite_${uid}`) === '1') return;
+      let st;
+      try { st = await getWhatsappStatus(); } catch { return; }
+      if (!st || !st.disponivel || !st.mostrarConvite) {
+        if (st && st.disponivel && !st.mostrarConvite) localStorage.setItem(`wa_convite_${uid}`, '1');
+        return;
+      }
+      _waConviteSt = st;
+      const campo = document.getElementById('waConviteTel');
+      campo.value = st.telefone || '';
+      atualizarTextoConvite();
+      document.getElementById('waConviteErro').textContent = '';
+      document.getElementById('modalWhatsapp').classList.remove('hidden');
+    }
+    function atualizarTextoConvite() {
+      if (!_waConviteSt) return;
+      const tel = document.getElementById('waConviteTel').value.trim() || 'informado acima';
+      document.getElementById('waConviteTexto').textContent = (_waConviteSt.textoModelo || '').replace('{telefone}', tel);
+    }
+    document.getElementById('waConviteTel')?.addEventListener('input', atualizarTextoConvite);
+    async function responderConviteWhatsapp(aceito) {
+      const uid = auth.currentUser?.uid;
+      const erro = document.getElementById('waConviteErro');
+      const btns = [document.getElementById('btnWaAceitar'), document.getElementById('btnWaAgoraNao')];
+      btns.forEach(b => { b.disabled = true; });
+      erro.textContent = '';
+      try {
+        const extra = { origem: 'convite' };
+        if (aceito) extra.telefone = document.getElementById('waConviteTel').value.trim();
+        await salvarWhatsappOptIn(aceito, extra);
+        if (uid) localStorage.setItem(`wa_convite_${uid}`, '1');
+        document.getElementById('modalWhatsapp').classList.add('hidden');
+      } catch (err) {
+        erro.textContent = (err && err.message) || 'Não consegui salvar. Tente novamente.';
+      } finally {
+        btns.forEach(b => { b.disabled = false; });
+      }
+    }
+    document.getElementById('btnWaAceitar')?.addEventListener('click', () => responderConviteWhatsapp(true));
+    document.getElementById('btnWaAgoraNao')?.addEventListener('click', () => responderConviteWhatsapp(false));
 
     // ─── Format helpers ───────────────────────────
     const brl = (v) => (v ?? 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
@@ -1926,6 +1975,8 @@ async function init(user) {
         renderMissaoMes(data);
         // Só mostra modal LGPD para quem já passou do onboarding
         verificarLGPD(data.lgpdAceite, data.lgpdVersao);
+        // Convite do WhatsApp: logo depois da LGPD (se o modal da LGPD abriu, vem depois do aceite).
+        if (document.getElementById('modalLGPD')?.classList.contains('hidden')) verificarConviteWhatsapp();
         montarTrilogiaHome();
       }
     }
@@ -2599,6 +2650,29 @@ async function init(user) {
       </button>
       <p style="font-size:11px;color:rgba(var(--rgb-fg),0.3);text-align:center;margin-top:14px;line-height:1.5;">
         Esta confirmação é registrada por dispositivo. Em um novo dispositivo ou navegador, você verá esta tela novamente.
+      </p>
+    </div>
+  </div>
+
+  <!-- Convite do WhatsApp (depois da LGPD) -->
+  <div class="modal-lgpd-overlay hidden" id="modalWhatsapp">
+    <div class="modal-lgpd-card">
+      <div class="modal-lgpd-titulo">Lembretes também pelo WhatsApp?</div>
+      <div class="modal-lgpd-texto">
+        Você pode receber os lembretes do Dashboard (orçamento do mês, aporte e fechamento)
+        também pelo WhatsApp. O e-mail continua chegando normalmente.
+      </div>
+      <label style="display:block;margin-bottom:12px;font-size:12px;font-weight:600;color:rgba(var(--rgb-fg),0.7);">
+        Celular com DDD
+        <input type="tel" id="waConviteTel" inputmode="tel" autocomplete="tel-national" placeholder="(11) 91234-5678"
+          style="display:block;width:100%;margin-top:6px;padding:10px 12px;font-size:15px;font-family:'Inter',sans-serif;color:inherit;background:rgba(var(--rgb-fg),0.04);border:1px solid rgba(var(--rgb-fg),0.15);border-radius:8px;" />
+      </label>
+      <p id="waConviteTexto" style="font-size:12px;color:rgba(var(--rgb-fg),0.6);line-height:1.6;margin-bottom:16px;"></p>
+      <button class="btn-aceitar-lgpd" id="btnWaAceitar">Aceito receber pelo WhatsApp</button>
+      <button id="btnWaAgoraNao" style="display:block;width:100%;margin-top:10px;background:transparent;border:none;color:rgba(var(--rgb-fg),0.5);font-size:13px;cursor:pointer;font-family:'Inter',sans-serif;padding:8px;">Agora não</button>
+      <p id="waConviteErro" style="font-size:12px;color:#f87171;text-align:center;margin-top:8px;"></p>
+      <p style="font-size:11px;color:rgba(var(--rgb-fg),0.3);text-align:center;margin-top:6px;line-height:1.5;">
+        Você pode mudar isso quando quiser no Dashboard, ou responder SAIR no WhatsApp.
       </p>
     </div>
   </div>
