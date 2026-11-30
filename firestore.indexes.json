@@ -1,6 +1,14 @@
 {
   "indexes": [
     {
+      "collectionGroup": "recebimentos",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "dataPrevista", "order": "ASCENDING" },
+        { "fieldPath": "uid",          "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "cobrancas",
       "queryScope": "COLLECTION",
       "fields": [
