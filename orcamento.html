@@ -635,6 +635,21 @@
       z-index: 1000; padding: 24px; overflow-y: auto;
     }
     .modal-overlay.hidden { display: none; }
+    /* Plano Raio-X: "Vamos ajustar o Raio-X" no primeiro acesso (30/11/2026) */
+    .ajx-q { margin-bottom: 18px; }
+    .ajx-q-tit { font-size: 13px; font-weight: 600; color: var(--white); margin-bottom: 8px; }
+    .ajx-ops { display: flex; flex-wrap: wrap; gap: 8px; }
+    .ajx-op {
+      background: rgba(var(--rgb-fg),0.05); border: 1px solid var(--border); border-radius: 999px;
+      padding: 8px 14px; font-size: 13px; color: var(--text-secondary); cursor: pointer;
+      font-family: 'Inter', sans-serif; transition: all 0.15s;
+    }
+    .ajx-op:hover { border-color: var(--border-gold); }
+    .ajx-op.sel { background: rgba(207,174,101,0.15); border-color: var(--gold); color: var(--gold); font-weight: 600; }
+    .ajx-acoes { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 8px; }
+    .ajx-pular { background: none; border: none; color: var(--text-muted); font-size: 13px; cursor: pointer; text-decoration: underline; font-family: 'Inter', sans-serif; }
+    .ajx-salvar { background: var(--gold); color: var(--navy); border: none; border-radius: 8px; padding: 11px 22px; font-size: 14px; font-weight: 700; cursor: pointer; font-family: 'Inter', sans-serif; }
+    .ajx-salvar:disabled { opacity: 0.6; cursor: default; }
     .modal-card {
       background: var(--navy);
       border: 1px solid var(--border);
@@ -1521,9 +1536,9 @@
     <!-- CTA de upgrade — só visível para contas Raio-X (degustação de 30 dias) -->
     <div id="ctaUpgradeRaioX" style="display:none;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:rgba(207,174,101,0.08);border:1px solid rgba(207,174,101,0.3);border-radius:12px;padding:16px 18px;margin-bottom:16px;">
       <div>
-        <div style="font-size:14px;font-weight:700;color:var(--gold);margin-bottom:4px;">Você está no Raio-X — degustação de 30 dias</div>
+        <div style="font-size:14px;font-weight:700;color:var(--gold);margin-bottom:4px;">Você está no plano Raio-X com 30 dias de Dashboard</div>
         <div style="font-size:13px;color:var(--text-secondary);line-height:1.6;">
-          Aproveite para lançar seu extrato e ver seu orçamento. Quando quiser ir além (Patrimônio, Reservas e Perfil de investidor), é só assinar o Dashboard completo — sem perder nada do que você já lançou aqui.
+          Aproveite para lançar seu extrato e ver seu orçamento. Quando quiser ir além (Patrimônio, Reservas e Perfil de investidor), assine o Dashboard completo por R$67/mês e continue na mesma conta, com tudo o que você já lançou aqui.
         </div>
       </div>
       <a href="https://pay.kiwify.com.br/PSL7Vy5" target="_blank" style="flex-shrink:0;display:inline-block;background:var(--gold);color:var(--navy);padding:10px 20px;border-radius:8px;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap;">
@@ -1859,6 +1874,77 @@
   </div>
 
   <!-- Modal de lançamento parcelado -->
+  <!-- Plano Raio-X: 3 perguntas do primeiro acesso, todas opcionais (decisão Flávia 30/11/2026) -->
+  <div id="modalAjusteRaioX" class="modal-overlay hidden">
+    <div class="modal-card" style="max-width:480px;">
+      <div class="modal-title">Vamos ajustar o Raio-X para você</div>
+      <div class="modal-sub" style="margin-bottom:22px;">Três toques, e você pode pular qualquer pergunta.</div>
+      <div class="ajx-q" data-campo="orcamentoDe">
+        <div class="ajx-q-tit">Este orçamento é:</div>
+        <div class="ajx-ops">
+          <button type="button" class="ajx-op" data-valor="so_meu">Só meu</button>
+          <button type="button" class="ajx-op" data-valor="casa_toda">Da casa toda</button>
+        </div>
+      </div>
+      <div class="ajx-q" data-campo="rendaCasa">
+        <div class="ajx-q-tit">Somando todas as fontes, a renda da sua casa fica em:</div>
+        <div class="ajx-ops">
+          <button type="button" class="ajx-op" data-valor="ate_10">Até R$10 mil</button>
+          <button type="button" class="ajx-op" data-valor="10_20">R$10 a 20 mil</button>
+          <button type="button" class="ajx-op" data-valor="20_40">R$20 a 40 mil</button>
+          <button type="button" class="ajx-op" data-valor="acima_40">Acima de R$40 mil</button>
+        </div>
+      </div>
+      <div class="ajx-q" data-campo="objetivo">
+        <div class="ajx-q-tit">O que você mais quer resolver agora?</div>
+        <div class="ajx-ops">
+          <button type="button" class="ajx-op" data-valor="para_onde_vai">Entender para onde vai meu dinheiro</button>
+          <button type="button" class="ajx-op" data-valor="guardar">Conseguir guardar todo mês</button>
+          <button type="button" class="ajx-op" data-valor="render">Fazer meu dinheiro render</button>
+          <button type="button" class="ajx-op" data-valor="empresa">Separar as finanças da empresa das minhas</button>
+        </div>
+      </div>
+      <div class="ajx-acoes">
+        <button type="button" class="ajx-pular" id="ajxPular">Pular</button>
+        <button type="button" class="ajx-salvar" id="ajxSalvar">Pronto</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    // Inline (não module): listeners de UI fora do type=module por causa do PWA no Android.
+    (function () {
+      var modal = document.getElementById('modalAjusteRaioX');
+      var escolha = {};
+      modal.querySelectorAll('.ajx-q').forEach(function (q) {
+        var campo = q.getAttribute('data-campo');
+        q.querySelectorAll('.ajx-op').forEach(function (b) {
+          b.addEventListener('click', function () {
+            var jaSel = b.classList.contains('sel');
+            q.querySelectorAll('.ajx-op').forEach(function (o) { o.classList.remove('sel'); });
+            if (jaSel) { delete escolha[campo]; } else { b.classList.add('sel'); escolha[campo] = b.getAttribute('data-valor'); }
+          });
+        });
+      });
+      function enviar(dados) {
+        var btn = document.getElementById('ajxSalvar');
+        btn.disabled = true;
+        var fn = window._salvarAjusteRaioX;
+        var p = fn ? fn(dados) : Promise.resolve();
+        Promise.resolve(p).catch(function () {}).then(function () {
+          btn.disabled = false;
+          modal.classList.add('hidden');
+        });
+      }
+      document.getElementById('ajxSalvar').addEventListener('click', function () {
+        var dados = Object.assign({}, escolha);
+        dados.pulou = Object.keys(escolha).length === 0;
+        enviar(dados);
+      });
+      document.getElementById('ajxPular').addEventListener('click', function () { enviar({ pulou: true }); });
+      window.abrirAjusteRaioX = function () { modal.classList.remove('hidden'); };
+    })();
+  </script>
+
   <div id="modalParcelamento" class="modal-overlay hidden">
     <div class="modal-card" style="max-width:460px;width:94%;">
       <h3 style="font-family:'Playfair Display',serif;font-size:17px;margin:0 0 16px;">💳 Lançamento Parcelado</h3>
@@ -2903,7 +2989,7 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <script type="module">
     import { auth } from './js/firebase-config.js';
-    import { getOrcamento, saveOrcamento, parsearCsvRaioX, getReservas, saveReserva, aportePatrimonio, getPatrimonio, getPerfil, getCategoriasMes, saveCategoriasMes, upsertCategoriaLimite, renomearCategoriaLimite, upsertCategoriaMaeGlobal, getCategoriasMaeGlobais, migrarCategoriasMaeLegado, getPlanejamentoMeta, savePlanejamentoMeta, getSaldosConta, saveSaldoConta, getContas, saveConta, arquivarConta, deletarConta, setViewAsUid, getRecorrentes, saveRecorrente, deleteRecorrente, getCartoes, saveCartao, deleteCartao, registrarEvento, salvarScoreMes, getScoreHistorico, msgErro, saveParcelamento, cancelarParcelamento, uidAtual, getFaturaEstados, saveFaturaEstado, atualizarRecorrenteEmTodos, getNivelAcesso, categorizarExtratoIA, salvarCategoriaAprendida, getFixasPuladasServidor, adicionarFixasPuladasServidor, getStatusVinculo, getOrcamentoCasal } from './js/api.js?v=78';
+    import { getOrcamento, saveOrcamento, parsearCsvRaioX, getReservas, saveReserva, aportePatrimonio, getPatrimonio, getPerfil, getCategoriasMes, saveCategoriasMes, upsertCategoriaLimite, renomearCategoriaLimite, upsertCategoriaMaeGlobal, getCategoriasMaeGlobais, migrarCategoriasMaeLegado, getPlanejamentoMeta, savePlanejamentoMeta, getSaldosConta, saveSaldoConta, getContas, saveConta, arquivarConta, deletarConta, setViewAsUid, getRecorrentes, saveRecorrente, deleteRecorrente, getCartoes, saveCartao, deleteCartao, registrarEvento, salvarScoreMes, getScoreHistorico, msgErro, saveParcelamento, cancelarParcelamento, uidAtual, getFaturaEstados, saveFaturaEstado, atualizarRecorrenteEmTodos, getNivelAcesso, categorizarExtratoIA, salvarCategoriaAprendida, getFixasPuladasServidor, adicionarFixasPuladasServidor, getStatusVinculo, getOrcamentoCasal, salvarAjusteRaioX } from './js/api.js?v=99';
     import { toast, setLoading, confirmDelete } from './js/ui.js';
     import { isAdmin } from './js/admin-guard.js';
     import {
@@ -5123,14 +5209,26 @@
       if (!VIEW_AS_UID && _admin && localStorage.getItem('modoAcesso') !== 'usuario') { window.location.href = 'admin.html'; return; }
       if (_admin) document.getElementById('linkAdmin').style.display = 'inline';
 
+      // Prévia da tela "Vamos ajustar o Raio-X" para a Flávia conferir:
+      // orcamento.html?ajusteRaioX=previa abre a tela e não grava nada.
+      if (new URLSearchParams(location.search).get('ajusteRaioX') === 'previa') {
+        window._salvarAjusteRaioX = null;
+        window.abrirAjusteRaioX?.();
+      }
+
       // Raio-X (degustação de 30 dias, só Orçamento): esconde nav de Patrimônio/
       // Reservas/Jornada e mostra o CTA de upgrade. Não bloqueia o resto do init.
       if (!VIEW_AS_UID) {
-        getNivelAcesso().then(({ nivelAcesso }) => {
+        getNivelAcesso().then(({ nivelAcesso, ajusteRaioXFeito }) => {
           if (nivelAcesso === 'raio-x') {
             localStorage.setItem('nivelAcesso', 'raio-x');
             document.querySelectorAll('.nivel-completo').forEach(el => el.style.display = 'none');
             document.getElementById('ctaUpgradeRaioX')?.style.setProperty('display', 'flex');
+            // Primeiro acesso do plano Raio-X: 3 perguntas opcionais, uma vez só.
+            if (!ajusteRaioXFeito) {
+              window._salvarAjusteRaioX = salvarAjusteRaioX;
+              window.abrirAjusteRaioX?.();
+            }
           } else {
             localStorage.removeItem('nivelAcesso');
           }

@@ -253,6 +253,11 @@ export async function getNivelAcesso() {
   return call('getNivelAcesso')({ uid: uidAtual() });
 }
 
+/** Plano Raio-X: grava as 3 respostas do primeiro acesso (ou pulou: true). */
+export async function salvarAjusteRaioX(respostas) {
+  return call('salvarAjusteRaioX')(respostas || {});
+}
+
 // ─── Modo Casal (MODO_CASAL_SPEC.md) ──────────────────────────────────────────
 
 /** Estado do vínculo de casal do uid logado — mentorada (uidA) ou parceiro (uidB). */

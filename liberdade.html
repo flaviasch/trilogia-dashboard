@@ -690,6 +690,8 @@
 
       const _va = new URLSearchParams(window.location.search).get('viewAs')
                || localStorage.getItem('viewAsUid');
+      // Plano Raio-X: só Orçamento (o servidor também recusa a simulação).
+      if (!_va && localStorage.getItem('nivelAcesso') === 'raio-x') { window.location.replace('orcamento.html'); return; }
       if (_va) {
         document.getElementById('viewAsBanner').style.display = 'flex';
         document.querySelectorAll('a[href]').forEach(a => {

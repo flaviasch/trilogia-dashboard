@@ -1056,6 +1056,16 @@
             </div>
           </div>
         </div>
+        <!-- Plano Raio-X: respostas do primeiro acesso + chamar no WhatsApp (30/11/2026) -->
+        <div class="detalhe-card" id="detRaioXCard" style="display:none">
+          <div class="detalhe-card-label">Raio-X</div>
+          <div style="display:flex;gap:20px;flex-wrap:wrap">
+            <div class="detalhe-card-pair"><span class="label">Orçamento</span><span class="valor" id="detRxOrcamento">—</span></div>
+            <div class="detalhe-card-pair"><span class="label">Renda da casa</span><span class="valor" id="detRxRenda">—</span></div>
+            <div class="detalhe-card-pair"><span class="label">Quer resolver</span><span class="valor" id="detRxObjetivo">—</span></div>
+          </div>
+          <a id="detRxWhats" class="btn-edit-inline" target="_blank" rel="noopener" style="display:none;margin-top:12px;text-decoration:none">💬 Chamar no WhatsApp</a>
+        </div>
       </div>
 
       <!-- Contratos -->
@@ -4383,6 +4393,35 @@
       // garante modo exibição
       document.getElementById('contatoDisplay').style.display = '';
       document.getElementById('contatoEdit').style.display    = 'none';
+
+      // Plano Raio-X: respostas do primeiro acesso (só leitura para a Flávia decidir quem chamar)
+      const rxCard = document.getElementById('detRaioXCard');
+      if (rxCard) {
+        const ehRx = m.nivelAcesso === 'raio-x' || m.produtoEspecifico === 'raiox' || !!m.ajusteRaioX;
+        rxCard.style.display = ehRx ? '' : 'none';
+        if (ehRx) {
+          const aj = m.ajusteRaioX || {};
+          const ROT = {
+            orcamentoDe: { so_meu: 'Só dela', casa_toda: 'Da casa toda' },
+            rendaCasa:   { ate_10: 'Até R$10 mil', '10_20': 'R$10 a 20 mil', '20_40': 'R$20 a 40 mil', acima_40: 'Acima de R$40 mil' },
+            objetivo:    { para_onde_vai: 'Entender para onde vai o dinheiro', guardar: 'Guardar todo mês', render: 'Fazer o dinheiro render', empresa: 'Separar empresa e pessoal' },
+          };
+          const semResp = !m.ajusteRaioX ? 'Ainda não respondeu' : (aj.pulou ? 'Pulou' : 'Não respondeu');
+          setText('detRxOrcamento', ROT.orcamentoDe[aj.orcamentoDe] || semResp);
+          setText('detRxRenda',     ROT.rendaCasa[aj.rendaCasa]     || semResp);
+          setText('detRxObjetivo',  ROT.objetivo[aj.objetivo]       || semResp);
+          const wa = document.getElementById('detRxWhats');
+          let fone = String(m.telefone || '').replace(/\D/g, '');
+          if (fone && !fone.startsWith('55')) fone = '55' + fone;
+          if (wa && fone.length >= 12) {
+            const primeiro = String(m.nome || '').trim().split(/\s+/)[0] || '';
+            wa.href = `https://wa.me/${fone}?text=${encodeURIComponent(`Oi, ${primeiro}! Aqui é a Flávia. Vi que você começou o seu Raio-X no Dashboard. Como está sendo?`)}`;
+            wa.style.display = 'inline-block';
+          } else if (wa) {
+            wa.style.display = 'none';
+          }
+        }
+      }
 
       // Alertas — mesma fonte de verdade da lista (motivosAlerta), pra nunca
       // divergir entre "quantos alertas essa mentorada tem" na lista e aqui.

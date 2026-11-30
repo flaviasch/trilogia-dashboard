@@ -633,7 +633,37 @@ exports.getNivelAcesso = onCall({}, async (request) => {
     throw new HttpsError('not-found', `Mentorada não encontrada: ${uid}`);
   }
   const temMentoria = await _temContratoMentoria(uid);
-  return { nivelAcesso: docSnap.data().nivelAcesso || null, temMentoria };
+  return {
+    nivelAcesso: _ehRaioXRestrita(docSnap.data()) ? 'raio-x' : null,
+    temMentoria,
+    ajusteRaioXFeito: !!docSnap.data().ajusteRaioX, // tela "Vamos ajustar o Raio-X" já respondida ou pulada
+  };
+});
+
+/**
+ * salvarAjusteRaioX — 3 perguntas do primeiro acesso do plano Raio-X
+ * (decisão Flávia 30/11/2026). Cada uma é opcional (null = pulou essa);
+ * `pulou: true` quando ela fechou a tela inteira. Serve só para a Flávia
+ * ver no admin quem chamar; nenhum e-mail automático usa essas respostas.
+ */
+const AJUSTE_RAIOX_OPCOES = {
+  orcamentoDe: ['so_meu', 'casa_toda'],
+  rendaCasa:   ['ate_10', '10_20', '20_40', 'acima_40'],
+  objetivo:    ['para_onde_vai', 'guardar', 'render', 'empresa'],
+};
+exports.salvarAjusteRaioX = onCall({}, async (request) => {
+  const auth = requireAuth(request);
+  const uid  = auth.uid; // só a própria conta responde ("ver como" nunca grava)
+  await checkRateLimit(uid, 'salvarAjusteRaioX', 5, 60_000);
+  const ref  = db.collection('mentoradas').doc(uid);
+  if (!(await ref.get()).exists) throw new HttpsError('not-found', 'Conta não encontrada.');
+  const d = request.data || {};
+  const ajuste = { pulou: d.pulou === true, respondidoEm: admin.firestore.FieldValue.serverTimestamp() };
+  for (const [campo, validos] of Object.entries(AJUSTE_RAIOX_OPCOES)) {
+    ajuste[campo] = validos.includes(d[campo]) ? d[campo] : null;
+  }
+  await ref.update({ ajusteRaioX: ajuste });
+  return { ok: true };
 });
 
 /**
@@ -837,7 +867,7 @@ async function _buscarDashboard(uid, { callerUid, isAdmin }) {
     lgpdAceite:      lgpdAceite      || false,
     lgpdVersao:      lgpdVersao || null,
     assinaturaClube: assinaturaClube || false,
-    nivelAcesso:     nivelAcesso     || null, // 'raio-x' → frontend esconde Patrimônio/Reservas/Perfil
+    nivelAcesso:     (nivelAcesso === 'raio-x' && assinaturaDashboard !== true) ? 'raio-x' : null, // 'raio-x' → frontend esconde Patrimônio/Reservas/Perfil
     sheetError:      sheetError,
     scoreMes:        scoreMes        ?? null,
     scoreChave:      scoreChave      ?? null,
@@ -992,7 +1022,7 @@ exports.getDashboardHome = onCall(async (request) => {
     scoreChave:         scoreChaveCalculado ?? scoreChave ?? null,
     mentoriaEncerrada:  mentoriaEncerrada || false,
     assinaturaDashboard: assinaturaDashboard || false,
-    nivelAcesso:        nivelAcesso       || null, // 'raio-x' → frontend esconde Patrimônio/Reservas/Perfil
+    nivelAcesso:        (nivelAcesso === 'raio-x' && assinaturaDashboard !== true) ? 'raio-x' : null, // 'raio-x' → frontend esconde Patrimônio/Reservas/Perfil
     temMentoria:        temMentoria, // false → frontend esconde Minha Jornada (achado 16/09/2026)
     aniversarioHoje:    aniversarioHoje, // true → frontend mostra banner de parabéns (achado 16/09/2026)
     apelido:            apelido || null, // "como quer ser chamada" (Minha conta): saudação da home
@@ -1030,6 +1060,25 @@ async function _exigeAcessoMentoria(uid, isAdminUser) {
   const ok = await _temContratoMentoria(uid);
   if (!ok) {
     throw new HttpsError('permission-denied', 'Ferramentas da Jornada disponíveis apenas para quem passou pela mentoria.');
+  }
+}
+
+/**
+ * Plano "Raio-X com 30 dias de Dashboard" (nivelAcesso: 'raio-x'): só Raio-X
+ * (importar extrato com IA) e Orçamento. Até 30/11/2026 o bloqueio era só de
+ * tela (redirect no navegador); agora as Functions de Patrimônio, Reservas,
+ * Perfil, Liberdade e Modo Casal também recusam. Quem assinou o Dashboard
+ * (assinaturaDashboard: true) nunca é barrada, mesmo com o campo antigo.
+ * Admin ("ver como") passa sempre.
+ */
+function _ehRaioXRestrita(m) {
+  return !!m && m.nivelAcesso === 'raio-x' && m.assinaturaDashboard !== true;
+}
+async function _bloqueiaRaioX(request, uid) {
+  if (request.auth?.token?.admin === true) return;
+  const snap = await db.collection('mentoradas').doc(uid).get();
+  if (snap.exists && _ehRaioXRestrita(snap.data())) {
+    throw new HttpsError('permission-denied', 'Seu plano Raio-X libera só o Orçamento. Assine o Dashboard completo para usar esta área.');
   }
 }
 
@@ -1332,6 +1381,7 @@ exports.simularLiberdadeFinanceira = onCall(async (request) => {
   const auth = requireAuth(request);
   const uid  = request.data?.uid || auth.uid;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   const { pessoas, patrimonioInicial, rendaMensalDesejadaAposentadoria, objetivosExtras, rendasDespesas, premissas } = request.data || {};
 
@@ -2236,6 +2286,7 @@ exports.categorizarPatrimonioIA = onCall(
     const auth = requireAuth(request);
     const { uid, conteudo, tipoConteudo, modo, origem } = request.data;
     requireSelfOrAdmin(request, uid);
+    await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
     // Liberado geral em 20/07/2026 (achado: era exatamente esse gate esquecido
     // que já tinha causado bug 3x no categorizarExtratoIA e no webhook da
     // Kiwify — removido por completo, não só desativado).
@@ -3696,6 +3747,7 @@ exports.getPatrimonio = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
   return _buscarPatrimonioInterno(uid);
 });
 
@@ -3711,6 +3763,7 @@ exports.saveCorretoraPosicao = onCall({ secrets: SECRETS_SHEETS }, async (reques
   const auth = requireAuth(request);
   const { uid, posicaoId, nome, itens } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
   await checkRateLimit(uid, 'saveCorretoraPosicao', 10, 60_000);
 
   if (!nome || typeof nome !== 'string' || !nome.trim())
@@ -3766,6 +3819,7 @@ exports.deleteCorretoraPosicao = onCall({ secrets: SECRETS_SHEETS }, async (requ
   const auth = requireAuth(request);
   const { uid, posicaoId } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   if (!posicaoId || typeof posicaoId !== 'string')
     throw new HttpsError('invalid-argument', 'posicaoId é obrigatório.');
@@ -3809,6 +3863,7 @@ exports.saveIRDeclaracao = onCall({ secrets: SECRETS_SHEETS }, async (request) =
   requireAuth(request);
   const { uid, declaracaoId, nome, itens } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
   await checkRateLimit(uid, 'saveIRDeclaracao', 10, 60_000);
 
   if (!nome || typeof nome !== 'string' || !nome.trim())
@@ -3871,6 +3926,7 @@ exports.deleteIRDeclaracao = onCall({ secrets: SECRETS_SHEETS }, async (request)
   requireAuth(request);
   const { uid, declaracaoId } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
   if (!declaracaoId || typeof declaracaoId !== 'string')
     throw new HttpsError('invalid-argument', 'declaracaoId é obrigatório.');
 
@@ -3913,6 +3969,7 @@ exports.savePatrimonio = onCall({ secrets: SECRETS_SHEETS }, async (request) => 
   const auth = requireAuth(request);
   const { uid, itens, tipo } = request.data; // tipo: 'ir' (único suportado)
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
   await checkRateLimit(uid, 'savePatrimonio', 10, 60_000); // 10/min
 
   // ── Validação ──────────────────────────────────────────────────────────────
@@ -4072,6 +4129,7 @@ exports.aportePatrimonio = onCall({ secrets: SECRETS_SHEETS }, async (request) =
   const auth = requireAuth(request);
   const { uid, classe, valor } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   if (!classe || typeof valor !== 'number' || valor === 0) {
     throw new HttpsError('invalid-argument', 'classe e valor são obrigatórios.');
@@ -4179,6 +4237,7 @@ exports.venderBemPatrimonio = onCall({ secrets: SECRETS_SHEETS }, async (request
   requireAuth(request);
   const { uid, classeBem, valorBaixa, classeDestino, valorVenda } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   if (!classeBem || typeof valorBaixa !== 'number' || valorBaixa <= 0) {
     throw new HttpsError('invalid-argument', 'classeBem e valorBaixa (positivo) são obrigatórios.');
@@ -4271,6 +4330,7 @@ exports.getHistoricoPatrimonio = onCall({ secrets: SECRETS_SHEETS }, async (requ
   const auth = requireAuth(request);
   const { uid } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   // ── Firestore first ───────────────────────────────────────────────────────
   const snap = await db.collection('mentoradas').doc(uid)
@@ -4303,6 +4363,7 @@ exports.upsertHistoricoPatrimonio = onCall({ secrets: SECRETS_SHEETS }, async (r
   const auth = requireAuth(request);
   const { uid, ativos, dividas } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   const mesKey = hoje().slice(0, 7);
   const pl = (ativos ?? 0) - (dividas ?? 0);
@@ -4395,6 +4456,7 @@ exports.saveDivida = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid, divida } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   if (!divida?.id || !divida?.nome)
     throw new HttpsError('invalid-argument', 'id e nome são obrigatórios.');
@@ -4449,6 +4511,7 @@ exports.deleteDivida = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid, dividaId } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   const patRef  = db.collection('mentoradas').doc(uid).collection('patrimonio').doc('dados');
   const patSnap = await patRef.get();
@@ -4496,6 +4559,7 @@ exports.getReservas = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
   return _buscarReservasInterno(uid);
 });
 
@@ -4504,6 +4568,7 @@ exports.saveReserva = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid, reserva } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   if (!reserva?.id || !reserva?.nome)
     throw new HttpsError('invalid-argument', 'id e nome são obrigatórios.');
@@ -4539,6 +4604,7 @@ exports.deleteReserva = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid, reservaId } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   // Firestore primary
   await db.collection('mentoradas').doc(uid).collection('reservas').doc(String(reservaId)).delete();
@@ -4565,6 +4631,7 @@ exports.getPerfil = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   // ── Firestore first ───────────────────────────────────────────────────────
   const snap = await db.collection('mentoradas').doc(uid)
@@ -4587,6 +4654,7 @@ exports.savePerfil = onCall({ secrets: SECRETS_SHEETS }, async (request) => {
   const auth = requireAuth(request);
   const { uid, perfil } = request.data;
   requireSelfOrAdmin(request, uid);
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: só Orçamento
 
   if (!perfil) throw new HttpsError('invalid-argument', 'perfil é obrigatório.');
 
@@ -6087,6 +6155,10 @@ function _identificarProdutoKiwify(nomeProdutoLower) {
   const hasPJ    = /\bpj\b/i.test(nomeProdutoLower);
   let codigo = null;
   let especifico = null;
+  // Raio-X vem antes de tudo: o plano novo se chama "Raio-X com 30 dias de
+  // Dashboard" e cairia em 'dashboard' (assinatura completa sem fim) se o
+  // teste de "dashboard" rodasse primeiro (achado 30/11/2026).
+  if (/raio.?x/i.test(nomeProdutoLower)) return { codigo: 'ebook', especifico: 'raiox' };
   if (hasPJ) {
     if (hasClube) codigo = 'combo_pj_pf_clube';
     else if (/combo/i.test(nomeProdutoLower) || /\+\s*pf\b/i.test(nomeProdutoLower)) codigo = 'combo_pj_pf';
@@ -6486,6 +6558,8 @@ exports.kiwifyWebhook = onRequest({ cors: false, secrets: [...SECRETS_ALL, sKiwi
         sheetId,
         criadoViaKiwify:   true,
         criadoEm:          admin.firestore.FieldValue.serverTimestamp(),
+        // Telefone da compra (antes ia só para a esteira e se perdia; 30/11/2026).
+        telefone: (body.Customer?.mobile_phone || body.Customer?.phone || data?.customer?.phone || '').replace(/\D/g, '') || null,
         ...flagsNovaM,
       });
 
@@ -6583,6 +6657,79 @@ exports.kiwifyWebhook = onRequest({ cors: false, secrets: [...SECRETS_ALL, sKiwi
 
       console.log(`[kiwify] ✅ ${produtoCodigo} confirmado: ${maskEmail(email)} | exp: ${updatesCombo.dataExpiracao}`);
       res.status(200).json({ ok: true, acao: produtoCodigo, uid: uidMentorada });
+      return;
+    }
+
+    // ── Plano Raio-X (conta já existente) ────────────────────────────────────
+    // Antes de 30/11/2026 esses dois casos caíam na busca de cobrança pendente,
+    // não achavam nada e voltavam sem liberar: quem estava no Raio-X pagava a
+    // assinatura de R$67 e continuava travada (ou bloqueada, se já tinha vencido).
+    const mDataExist = mentSnap.docs[0].data() || {};
+    const _reativarAuth = async () => {
+      const u = await admin.auth().getUser(uidMentorada).catch(() => null);
+      if (u && u.disabled) await admin.auth().updateUser(uidMentorada, { disabled: false });
+    };
+    const _registrarCompraPaga = async (produto, periodicidade) => {
+      const ctrRef = db.collection('mentoradas').doc(uidMentorada).collection('contratos').doc();
+      await ctrRef.set({
+        produto, tipo: 'recorrente', periodicidade, valorTotal: valorRecebido,
+        formaPagamento: 'kiwify', status: 'ativo',
+        criadoEm: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      await db.collection('cobrancas').add({
+        uidMentorada, nomeAluna: mDataExist.nome || '', emailAluna: email,
+        contratoId: ctrRef.id, produto, tipo: 'recorrente', periodicidade, numero: 1,
+        valor: valorRecebido, vencimento: dataPagamento, pago: true, dataPagamento,
+        valorRecebido, formaPagamento: 'kiwify', cancelada: false,
+      });
+    };
+
+    // (a) Quem está no Raio-X assina o Dashboard (R$67) ou o Combo: mesma conta,
+    //     mesmos dados, só libera o resto e tira o limite de 30 dias.
+    if ((produtoCodigo === 'dashboard' || produtoCodigo === 'combo') && mDataExist.nivelAcesso === 'raio-x') {
+      const ehAnualUp = valorRecebido >= 500;
+      const expUp = new Date();
+      if (ehAnualUp) expUp.setFullYear(expUp.getFullYear() + 1);
+      else           expUp.setMonth(expUp.getMonth() + 1);
+      const upd = {
+        assinaturaDashboard: true,
+        nivelAcesso:         admin.firestore.FieldValue.delete(),
+        status:              'ativa',
+        dataExpiracao:       expUp.toISOString().slice(0, 10),
+        produto:             'dashboard',
+        upgradeRaioXEm:      dataPagamento,
+      };
+      if (produtoCodigo === 'combo') upd.assinaturaClube = true;
+      await db.collection('mentoradas').doc(uidMentorada).update(upd);
+      await _reativarAuth();
+      await _registrarCompraPaga(produtoCodigo, ehAnualUp ? 'anual' : 'mensal');
+      console.log(`[kiwify] ✅ Upgrade Raio-X → ${produtoCodigo}: ${maskEmail(email)} | exp: ${upd.dataExpiracao}`);
+      res.status(200).json({ ok: true, acao: 'upgrade_raiox', uid: uidMentorada });
+      return;
+    }
+
+    // (b) Conta existente compra o Raio-X. Se já tem acesso completo e ativo
+    //     (assinante ou mentoria em dia), não rebaixa nada. Se a conta está
+    //     parada, reabre com o plano Raio-X por 30 dias, com os dados de antes.
+    if (produtoEspecifico === 'raiox') {
+      const jaTemAcesso = mDataExist.assinaturaDashboard === true
+        || (mDataExist.status !== 'inativa' && mDataExist.nivelAcesso !== 'raio-x');
+      if (jaTemAcesso) {
+        console.log(`[kiwify] Raio-X comprado por conta que já tem acesso completo — sem mudança: ${maskEmail(email)}`);
+        res.status(200).json({ ok: true, acao: 'raiox_ja_tem_acesso', uid: uidMentorada });
+        return;
+      }
+      const expRx = new Date();
+      expRx.setDate(expRx.getDate() + 30);
+      await db.collection('mentoradas').doc(uidMentorada).update({
+        nivelAcesso:   'raio-x',
+        status:        'ativa',
+        dataExpiracao: expRx.toISOString().slice(0, 10),
+      });
+      await _reativarAuth();
+      await _registrarCompraPaga('ebook', 'mensal');
+      console.log(`[kiwify] ✅ Raio-X (30 dias) reaberto em conta existente: ${maskEmail(email)} | exp: ${expRx.toISOString().slice(0, 10)}`);
+      res.status(200).json({ ok: true, acao: 'raiox_reaberto', uid: uidMentorada });
       return;
     }
 
@@ -14654,6 +14801,7 @@ exports.convidarParceiro = onCall({ secrets: SECRETS_ALL }, async (request) => {
   _limparCamposTexto(request.data, ['nomeParceiro']); // XSS no e-mail, auditoria 01/10/2026
   const auth = requireAuth(request);
   const uid = auth.uid;
+  await _bloqueiaRaioX(request, uid); // plano Raio-X: Modo Casal fica de fora
 
   const { nomeParceiro: nomeParceiroBruto, emailParceiro } = request.data || {};
   if (!nomeParceiroBruto || !emailParceiro) {
