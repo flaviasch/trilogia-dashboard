@@ -18,7 +18,7 @@
 // pra sempre. Bump força o navegador a descartar TODAS as entradas antigas
 // (ver 'activate' abaixo) e recomeçar do zero, sem depender de cada ?v=
 // bater exatamente entre todas as páginas.
-const CACHE_NAME = 'trilogia-v22';
+const CACHE_NAME = 'trilogia-v23';
 
 const ASSETS_TO_CACHE = [
   '/manifest.json',
@@ -62,7 +62,9 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(data.titulo, {
       body:    data.corpo,
       icon:    '/icons/icon-192-v2.png',
-      badge:   '/icons/icon-192-v2.png',
+      // Ícone da barra de status: só o símbolo em branco com fundo transparente.
+      // O Android pinta o badge numa cor só; com o ícone cheio aparecia um quadrado branco.
+      badge:   '/icons/badge-96.png',
       tag:     data.tag,
       data:    { url: data.url },
       vibrate: [200, 100, 200],
