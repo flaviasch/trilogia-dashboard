@@ -418,13 +418,15 @@
          das metas para o impacto leva alguns segundos e a tela ficava vazia) -->
     <div id="perfilCalculando" style="display:none;text-align:center;padding:56px 20px;color:var(--text-secondary);">
       <div class="perfil-spinner" aria-hidden="true"></div>
-      <div style="margin-top:16px;font-size:15px;">Calculando seu perfil…</div>
+      <div id="perfilCalculandoTexto" style="margin-top:16px;font-size:15px;">Calculando seu perfil…</div>
     </div>
     <style>
       .perfil-spinner { width: 38px; height: 38px; margin: 0 auto; border-radius: 50%;
         border: 3px solid rgba(207,174,101,0.25); border-top-color: var(--gold, #CFAE65);
         animation: perfilGira 0.9s linear infinite; }
       @keyframes perfilGira { to { transform: rotate(360deg); } }
+      /* Ícone do setLoading (js/ui.js) usa "spin", que não existia nesta página */
+      @keyframes spin { to { transform: rotate(360deg); } }
     </style>
 
     <div class="resultado" id="resultado">
@@ -888,6 +890,13 @@
 
       const btn = document.getElementById('btnConfirmar');
       setLoading(btn, true);
+      // 01/12/2026 (Flávia): depois do Confirmar parecia que nada acontecia.
+      // Mostra a tela de carregando até a página inicial abrir.
+      const calculando = document.getElementById('perfilCalculando');
+      document.getElementById('perfilCalculandoTexto').textContent = 'Salvando seu perfil…';
+      document.getElementById('resultado').classList.remove('ativo');
+      calculando.style.display = 'block';
+      window.scrollTo(0, 0);
 
       try {
         await savePerfil(perfil);
@@ -897,6 +906,8 @@
       } catch (err) {
         toast(`Erro ao salvar perfil: ${err.message || err}`, 'error');
         setLoading(btn, false);
+        calculando.style.display = 'none';
+        document.getElementById('perfilCalculandoTexto').textContent = 'Calculando seu perfil…';
 
         document.getElementById('resultado').classList.remove('ativo');
         document.getElementById('validadeBanner').style.display = '';
