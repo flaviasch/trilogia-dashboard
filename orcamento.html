@@ -3255,6 +3255,13 @@
     const _CEL_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
     const _celMQ = window.matchMedia('(max-width: 767px)');
     let _celAba = 'resumo', _celFiltro = 'tudo', _celBusca = '', _celCtx = null, _celFatKey = '';
+    // Faturas fechadas em "Contas a pagar" do modo celular (01/12/2026, em
+    // teste): só a conta master e a de teste até a Flávia liberar.
+    const _CEL_FAT_PAGAR_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
+    function _celFatPagar() {
+      const email = (auth.currentUser?.email || '').toLowerCase();
+      return _CEL_FAT_PAGAR_ALLOWLIST.includes(email) ? (_celCtx?.faturasAPagar || []) : [];
+    }
     function _modoCelGate() {
       const user = auth.currentUser;
       if (!user) return false;
@@ -3325,8 +3332,9 @@
     function _celHtmlResumo() {
       const c = _celCtx;
       const sobraCor = c.saldoFuturo >= 0 ? 'var(--positive)' : 'var(--negative)';
-      const nPagar = c.despesasPendentes.length + c.fixasVirtuais.length;
-      const totPagar = c.totalPendente + c.totalFixasVirtuais;
+      const fatPagar = _celFatPagar();
+      const nPagar = c.despesasPendentes.length + c.fixasVirtuais.length + fatPagar.length;
+      const totPagar = c.totalPendente + c.totalFixasVirtuais + fatPagar.reduce((s, f) => s + f.total, 0);
       const temCartao = (_cartoes || []).some(x => x.ativo);
       const fat = window._celTotalAbertas;
       return `
@@ -3360,11 +3368,21 @@
         ...c.fixasVirtuaisReceita.map(v => ({ tipo: 'receita', virtual: 1, rec: v.recorrenteId, dia: v.dia, desc: v.descricao || v.categoria, valor: v.valor })),
         ...c.despesasPendentes.map(d => ({ tipo: 'despesa', idx: currentData.despesas.indexOf(d), dia: diaDe(d.data), desc: d.descricao || d.categoria, valor: d.valor })),
         ...c.receitasPendentes.map(r => ({ tipo: 'receita', idx: currentData.receitas.indexOf(r), dia: diaDe(r.data), desc: r.descricao || r.categoria, valor: r.valor })),
-      ].filter(x => x.virtual || x.idx >= 0).sort((a, b) => a.dia - b.dia);
+        ..._celFatPagar().map(f => ({ tipo: 'fatura', fat: f, dia: f.dia, desc: `💳 ${f.nome} · fatura ${f.mesFatura}`, valor: f.total })),
+      ].filter(x => x.virtual || x.fat || x.idx >= 0).sort((a, b) => a.dia - b.dia);
       const confHtml = conf.length ? `
         <div class="cel-confirmar" id="celAConfirmar">
           <div class="cel-rot" style="color:var(--gold);margin-bottom:4px">A confirmar · ${conf.length}</div>
           ${conf.map(x => {
+            if (x.fat) {
+              // Antecipado vem da tela de Faturas (renderFaturas), se já calculada.
+              const antecipado = (window._celFaturas?.fechadas || []).find(f => f.estadoKey === x.fat.estadoKey)?.antecipado || 0;
+              return `<div class="cel-conf-linha">
+              <span style="min-width:0">${escapeHtml(x.desc)} <span style="color:var(--text-muted);font-size:11px">· vence dia ${x.dia}</span></span>
+              <span class="cel-conf-acoes"><span style="margin-right:4px;white-space:nowrap">${brl(x.valor)}</span>
+                <button type="button" title="Confirmar pagamento da fatura" style="color:var(--positive)" data-cel-pagar="${escapeHtml(x.fat.estadoKey)}" data-total="${x.fat.total}" data-nome="${escapeHtml(x.fat.nome)}" data-mes="${escapeHtml(x.fat.mesFatura)}" data-antecipado="${antecipado}">✓</button>
+              </span></div>`;
+            }
             const ref = x.virtual ? `data-rec="${escapeHtml(x.rec)}" data-dia="${x.dia}"` : `data-idx="${x.idx}"`;
             const cor = x.tipo === 'receita' ? 'color:var(--positive)' : '';
             return `<div class="cel-conf-linha">
@@ -6143,6 +6161,18 @@
         saldoFuturo: saldoFinal + totalReceitaPendente + totalFixasVirtuaisReceita - totalPendente - totalFaturas - totalFixasVirtuais,
         despesasPendentes, totalPendente, fixasVirtuais, totalFixasVirtuais,
         receitasPendentes, fixasVirtuaisReceita,
+        // Faturas fechadas não pagas (01/12/2026, pedido da Flávia): mesmas do
+        // Saldo Projetado acima, para entrar em "Contas a pagar".
+        faturasAPagar: Object.entries(gruposFechadaCaixa).flatMap(([key, total]) => {
+          const fe = _faturaEstados[key];
+          if (fe?.estado === 'paga_total' || fe?.estado === 'paga_parcial') return [];
+          const [cartaoId, faturaKey] = key.split('_');
+          if (!faturaKey) return [];
+          const cartaoObj = _cartoes.find(c => c.id === cartaoId);
+          const [fAno, fMes] = faturaKey.split('-').map(Number);
+          return [{ estadoKey: key, total: totalFaturaComAjuste(fe, total), nome: cartaoObj?.nome || 'Cartão',
+            mesFatura: `${MESES[fMes - 1]} ${fAno}`, dia: cartaoObj?.diaVencimento || 1 }];
+        }),
       };
       _aplicarModoCel();
 
