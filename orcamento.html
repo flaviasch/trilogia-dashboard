@@ -3255,12 +3255,10 @@
     const _CEL_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
     const _celMQ = window.matchMedia('(max-width: 767px)');
     let _celAba = 'resumo', _celFiltro = 'tudo', _celBusca = '', _celCtx = null, _celFatKey = '';
-    // Faturas fechadas em "Contas a pagar" do modo celular (01/12/2026, em
-    // teste): só a conta master e a de teste até a Flávia liberar.
-    const _CEL_FAT_PAGAR_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
+    // Faturas fechadas em "Contas a pagar" do modo celular (01/12/2026),
+    // liberado para todas no mesmo dia após teste da Flávia no celular.
     function _celFatPagar() {
-      const email = (auth.currentUser?.email || '').toLowerCase();
-      return _CEL_FAT_PAGAR_ALLOWLIST.includes(email) ? (_celCtx?.faturasAPagar || []) : [];
+      return _celCtx?.faturasAPagar || [];
     }
     function _modoCelGate() {
       const user = auth.currentUser;
