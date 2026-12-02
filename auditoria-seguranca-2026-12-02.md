@@ -43,8 +43,8 @@ Nenhum.
 
 | # | Ação | Prazo | Status |
 |---|---|---|---|
-| 1 | Deploy das funções: `firebase deploy --only functions:perguntarTrilogia,functions:simularLiberdadeFinanceira` | Antes de liberar a TrilogIA além do grupo de teste | Pendente |
-| 2 | Deploy das telas: `git push origin main`, adicionando só os arquivos desta mudança | Junto com a ação 1 | Pendente |
+| 1 | Deploy das funções: `firebase deploy --only functions:perguntarTrilogia,functions:simularLiberdadeFinanceira` | Antes de liberar a TrilogIA além do grupo de teste | Concluída em 02/12/2026 (só as duas funções) |
+| 2 | Deploy das telas: `git push origin main`, adicionando só os arquivos desta mudança | Junto com a ação 1 | Concluída em 02/12/2026 (commit 40514b1) |
 | 3 | Em conta de teste, fazer 11 perguntas no mesmo dia e confirmar a mensagem de limite. Enviar um Mapa com 4 objetivos e confirmar a recusa. | Logo após o deploy | Pendente |
 | 4 | Testar a transação do contador diário no emulador do Firestore | Antes da fatia 2 | Pendente |
 | 5 | Definir o limite diário definitivo com o custo medido na fatia 2 | Fatia 2 | Pendente |
