@@ -217,6 +217,26 @@
     .resultado-linha strong { color: var(--white); }
     .resultado-nota { font-size: 11px; color: var(--text-muted); margin-top: 14px; line-height: 1.5; }
 
+    .diag-bloco { display: flex; align-items: center; gap: 28px; margin-bottom: 8px; }
+    .diag-gauge { flex: 0 0 220px; text-align: center; }
+    .diag-gauge svg { width: 100%; height: auto; display: block; }
+    .diag-gauge-trilho { fill: none; stroke: var(--border); stroke-width: 16; stroke-linecap: round; }
+    .diag-gauge-arco { fill: none; stroke-width: 16; stroke-linecap: round; transition: stroke-dashoffset .6s ease; stroke: var(--gold); }
+    .diag-gauge-arco.inadequado { stroke: var(--negative); }
+    .diag-gauge-arco.confortavel { stroke: var(--positive); }
+    .diag-gauge-rotulo { font-size: 11px; fill: var(--text-muted); text-anchor: middle; font-family: 'Inter', sans-serif; }
+    .diag-gauge-valor { font-size: 30px; font-weight: 700; fill: var(--white); text-anchor: middle; font-family: 'Inter', sans-serif; }
+    .diag-objetivos { margin-top: 6px; font-size: 12px; }
+    .diag-objetivo { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; color: var(--text-secondary); }
+    .diag-objetivo strong { color: var(--white); }
+    .diag-chip { display: inline-block; margin-top: 8px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); }
+    .diag-chip strong { color: var(--white); }
+    .diag-texto { flex: 1; min-width: 0; }
+    @media (max-width: 640px) {
+      .diag-bloco { flex-direction: column; align-items: stretch; gap: 14px; }
+      .diag-gauge { flex: none; max-width: 260px; margin: 0 auto; width: 100%; }
+    }
+
     .grafico-wrap { margin: 18px 0 10px; position: relative; height: 220px; }
     .grafico-legenda { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
     .legenda-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-muted); }
@@ -536,8 +556,22 @@
     <div class="erro-msg" id="erroMsg"></div>
 
     <div class="resultado-card" id="resultadoCard">
-      <div class="resultado-diagnostico" id="resDiagnostico"></div>
-      <div class="resultado-texto" id="resTexto"></div>
+      <div class="diag-bloco">
+        <div class="diag-gauge">
+          <svg viewBox="0 0 200 118" role="img" aria-label="Patrimônio projetado em relação ao necessário" id="diagGaugeSvg">
+            <path class="diag-gauge-trilho" d="M 12 104 A 88 88 0 0 1 188 104" pathLength="100"></path>
+            <path class="diag-gauge-arco" id="diagGaugeArco" d="M 12 104 A 88 88 0 0 1 188 104" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"></path>
+            <text class="diag-gauge-rotulo" x="100" y="68">Patrimônio projetado</text>
+            <text class="diag-gauge-valor" id="diagGaugeValor" x="100" y="98">—</text>
+          </svg>
+          <div class="diag-objetivos" id="diagObjetivos"></div>
+          <div class="diag-chip" id="diagChip"></div>
+        </div>
+        <div class="diag-texto">
+          <div class="resultado-diagnostico" id="resDiagnostico"></div>
+          <div class="resultado-texto" id="resTexto"></div>
+        </div>
+      </div>
 
       <div class="grafico-wrap">
         <canvas id="graficoLiberdade" height="220"></canvas>
@@ -1352,6 +1386,8 @@
           document.getElementById('resLinhaAporte').style.display = 'none';
         }
 
+        renderizarIndicadorDiagnostico(r, objetivosExtras.length);
+
         renderizarGrafico(r, pessoas);
         _ultimoPatrimonioConsumo = r.patrimonioConsumo;
         // Data objetivo sugerida pra reserva = data da aposentadoria (Pessoa 1
@@ -1381,6 +1417,43 @@
     // string e reservas.html abre o modal de nova reserva já preenchido). Usa
     // o Patrimônio necessário (consumo) como meta sugerida — é o mínimo pra
     // não ficar "Inadequado", mais acionável que a preservação/perpetuidade.
+    // Indicador "Diagnóstico do Planejamento" (acima do gráfico). Percentual =
+    // patrimônio projetado / patrimônio necessário (consumo), limitado a 100%.
+    // Por objetivo, vem do motor (r.atingimentoObjetivos). Se o motor ainda
+    // for a versão antiga (sem o campo) e houver objetivos extras, não mostra
+    // a lista nem o "Atinge X de Y" para não exibir número incompleto.
+    function renderizarIndicadorDiagnostico(r, qtdExtras) {
+      const lista = Array.isArray(r.atingimentoObjetivos) ? r.atingimentoObjetivos : null;
+      const pctApos = lista && lista[0]
+        ? lista[0].pct
+        : (r.patrimonioConsumo > 0 ? Math.min(100, Math.floor(r.patrimonioNaAposentadoria / r.patrimonioConsumo * 100)) : 100);
+
+      const arco = document.getElementById('diagGaugeArco');
+      arco.setAttribute('class', `diag-gauge-arco ${r.diagnostico.classificacao}`);
+      arco.setAttribute('stroke-dashoffset', String(100 - pctApos));
+      document.getElementById('diagGaugeValor').textContent = pctApos + '%';
+
+      const elObj = document.getElementById('diagObjetivos');
+      const elChip = document.getElementById('diagChip');
+      elObj.innerHTML = '';
+      if (!lista && qtdExtras > 0) { elChip.style.display = 'none'; return; }
+
+      const itens = lista || [{ descricao: 'Aposentadoria', pct: pctApos }];
+      itens.forEach((o, idx) => {
+        const linha = document.createElement('div');
+        linha.className = 'diag-objetivo';
+        const nome = document.createElement('span');
+        nome.textContent = `${idx + 1}  ${o.descricao}`;
+        const pct = document.createElement('strong');
+        pct.textContent = o.pct + '%';
+        linha.append(nome, pct);
+        elObj.appendChild(linha);
+      });
+      const atingidos = itens.filter(o => o.pct >= 100).length;
+      elChip.style.display = '';
+      elChip.innerHTML = `Atinge <strong>${atingidos}</strong> de <strong>${itens.length}</strong> ${itens.length === 1 ? 'objetivo cadastrado' : 'objetivos cadastrados'}`;
+    }
+
     let _ultimoPatrimonioConsumo = null;
     let _ultimaDataAposentadoria = null;
     document.getElementById('btnUsarComoReserva').addEventListener('click', () => {

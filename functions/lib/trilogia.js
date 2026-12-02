@@ -38,6 +38,7 @@ const TEXTOS_ESTADO = {
   erro:        'Não consegui montar essa resposta agora. Tente novamente mais tarde.',
   sem_mapa:    'Você ainda não cadastrou a sua meta de longo prazo nas Reservas nem preencheu o Mapa da Liberdade, então não tenho os dados para calcular essa resposta. Cadastre a meta em Reservas ou preencha o Mapa em Minha Jornada e volte aqui.',
   sem_reservas:'Você ainda não cadastrou reservas. Cadastre na página Reservas e volte aqui.',
+  limite_diario:'Você chegou ao limite de perguntas de hoje. Amanhã você pode perguntar de novo.',
   sem_historico:'Ainda não há dois meses de patrimônio registrados para comparar. Atualize seu patrimônio na página Patrimônio e volte no próximo mês.',
 };
 
@@ -232,6 +233,16 @@ function pacoteReservas(reservas, opts = {}) {
     rendimento_considerado: `${taxaAnual}% ao ano acima da inflação, ${perfil ? `pelo seu perfil ${perfil}` : 'o padrão do perfil moderado'}`,
     reservas: lista,
   };
+}
+
+/**
+ * Indicador das reservas para a tela (medidor acima da resposta). Número vem do
+ * código, o mesmo cálculo da tela de Reservas (02/12/2026). Não vai para o modelo.
+ * Retorna null se nenhuma reserva puder ser projetada.
+ */
+function indicadorReservasTrilogia(reservas, opts = {}) {
+  const hoje = (opts && opts.hojeISO) || new Date().toISOString().slice(0, 10);
+  return RC.indicadorReservas(reservas, { i: RC.taxaDoPerfil(opts && opts.perfil).i, hojeISO: hoje });
 }
 
 // Objetivo de longo prazo: a reserva cujo nome fala de liberdade, aposentadoria,
@@ -465,6 +476,15 @@ async function gerarResposta(perguntaId, pacote, chamarIA, log = () => {}) {
 }
 
 /** Liberação por config/trilogia: { modo: 'off'|'teste'|'on', emailsTeste: [] }. */
+// Limite diário de perguntas que chamam o modelo, por conta (02/12/2026,
+// auditoria de segurança). Valor provisório até a fatia 2 medir o custo real;
+// pode ser trocado sem deploy em config/trilogia.limiteDiario.
+const LIMITE_DIARIO_PADRAO = 10;
+function limiteDiario(cfg) {
+  const n = Math.floor(Number(cfg && cfg.limiteDiario));
+  return Number.isFinite(n) && n >= 1 && n <= 500 ? n : LIMITE_DIARIO_PADRAO;
+}
+
 function liberado(cfg, email, isAdmin) {
   const modo = cfg && cfg.modo;
   if (modo === 'on') return true;
@@ -484,6 +504,8 @@ module.exports = {
   PERGUNTAS,
   RECUSAS,
   TEXTOS_ESTADO,
+  LIMITE_DIARIO_PADRAO,
+  limiteDiario,
   AVISO_FIXO,
   SYSTEM_TRILOGIA,
   categoriasQueMaisMudaram,
@@ -492,6 +514,7 @@ module.exports = {
   pacoteLimite,
   pacotePatrimonio,
   pacoteReservas,
+  indicadorReservasTrilogia,
   pacoteLiberdade,
   paraModelo,
   textoPadrao,

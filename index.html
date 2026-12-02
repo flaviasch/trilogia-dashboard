@@ -2087,7 +2087,7 @@ async function init(user) {
       if (_trilogiaMontada || (VIEW_AS_UID && VIEW_AS_UID !== auth.currentUser?.uid)) return;
       if (!window.matchMedia('(min-width: 768px)').matches) return;
       _trilogiaMontada = true;
-      import('./js/trilogia-ui.js?v=5')
+      import('./js/trilogia-ui.js?v=6')
         .then(m => m.montarTrilogia(document.getElementById('trilogiaCard')))
         .catch(() => {});
     }

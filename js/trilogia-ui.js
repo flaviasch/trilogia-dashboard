@@ -5,6 +5,7 @@
 // Só aparece se statusTrilogia disser que está liberada para a conta. Em
 // qualquer erro (conta PJ, parceiro, recurso desligado) o quadro fica escondido.
 import { statusTrilogia, perguntarTrilogia } from './api.js?v=91';
+import { montarIndicadorReservas } from './reserva-indicador.js?v=1';
 
 const CSS = `
 .tri-card{background:linear-gradient(135deg,rgba(207,174,101,0.10),rgba(207,174,101,0.03));border:1px solid var(--border-gold);border-radius:14px;padding:18px 20px;margin:0 0 24px}
@@ -92,7 +93,12 @@ function _montarModal(perguntas, aviso, periodo) {
       try {
         const p = periodo() || {};
         const r = await perguntarTrilogia(id, p.mes, p.ano);
-        resp.textContent = (r && r.texto) || 'Não consegui montar essa resposta agora. Tente novamente mais tarde.';
+        resp.textContent = '';
+        // Medidor das reservas acima do texto (número calculado pelo servidor).
+        if (r && r.indicador) {
+          try { const ind = montarIndicadorReservas(r.indicador, { compacto: true }); if (ind) resp.appendChild(ind); } catch (_) {}
+        }
+        resp.appendChild(document.createTextNode((r && r.texto) || 'Não consegui montar essa resposta agora. Tente novamente mais tarde.'));
         mostrarCta(r && r.cta);
       } catch (_) {
         resp.textContent = 'Não consegui montar essa resposta agora. Tente novamente mais tarde.';

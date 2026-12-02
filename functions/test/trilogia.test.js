@@ -310,3 +310,21 @@ test('reservas: aporte que começa no futuro só conta a partir do início', () 
   assert.ok(T.valorNaData(0, 100, i, 12, 6) < T.valorNaData(0, 100, i, 12, 0));
   assert.equal(T.valorNaData(0, 100, 0, 12, 6), 600);
 });
+
+test('limiteDiario: padrão 10, aceita valor da config e ignora valor inválido', () => {
+  assert.equal(T.limiteDiario({}), 10);
+  assert.equal(T.limiteDiario(null), 10);
+  assert.equal(T.limiteDiario({ limiteDiario: 25 }), 25);
+  assert.equal(T.limiteDiario({ limiteDiario: '7' }), 7);
+  assert.equal(T.limiteDiario({ limiteDiario: 0 }), 10);
+  assert.equal(T.limiteDiario({ limiteDiario: -3 }), 10);
+  assert.equal(T.limiteDiario({ limiteDiario: 100000 }), 10);
+  assert.equal(T.limiteDiario({ limiteDiario: 'abc' }), 10);
+});
+
+test('texto do limite diário existe, sem travessão e sem coloquialismo', () => {
+  const t = T.TEXTOS_ESTADO.limite_diario;
+  assert.ok(t && t.length > 10);
+  assert.ok(!/[—–]/.test(t));
+  assert.ok(!/\b(pro|pra)\b/i.test(t));
+});

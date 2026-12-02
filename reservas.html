@@ -566,6 +566,9 @@
       </div>
     </div>
 
+    <!-- Indicador: reservas projetadas na data-meta (js/reserva-indicador.js) -->
+    <div id="indicadorReservas"></div>
+
     <!-- Cobertura do patrimônio pelas reservas -->
     <div id="coberturaPainel"></div>
 
@@ -851,6 +854,7 @@
     import { toast, setLoading, confirmDelete } from './js/ui.js';
     import { cacheGet, cacheSet } from './js/page-cache.js';
     import { isAdmin } from './js/admin-guard.js';
+    import { calcularIndicadorReservas, montarIndicadorReservas, taxaMensalDoPerfil } from './js/reserva-indicador.js?v=1';
     import { ALOCACAO_PERFIL, ALOCACAO_CURTO_PRAZO, ALOCACAO_MEDIO_PRAZO, mesesAte, mesesEntre, ehSempreLiquido, alocacaoLongoPrazo } from './js/investidor-calc.js?v=3';
     import {
       onAuthStateChanged,
@@ -1298,6 +1302,19 @@
       return fin - acum;  // positivo = sobra; negativo = excesso nas reservas
     }
 
+    function renderIndicadorReservas() {
+      const el = document.getElementById('indicadorReservas');
+      if (!el) return;
+      el.textContent = '';
+      try {
+        const d = new Date();
+        const hojeISO = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const ind = calcularIndicadorReservas(reservas, { i: taxaMensalDoPerfil(perfilInvestidor), hojeISO });
+        const bloco = montarIndicadorReservas(ind);
+        if (bloco) el.appendChild(bloco);
+      } catch (e) { console.warn('[reservas] indicador não montado:', e); }
+    }
+
     function renderCobertura() {
       const fin  = totalFinanceiro();
       const acum = reservas.reduce((s, r) => s + r.acumulado, 0);
@@ -1376,6 +1393,7 @@
       document.getElementById('subCompletas').textContent = completas > 0 ? 'reservas concluídas 🎉' : 'ainda nenhuma concluída';
       document.getElementById('aporteMensal').textContent = brl(totalAporte);
 
+      renderIndicadorReservas();
       renderCobertura();
 
       // Lista

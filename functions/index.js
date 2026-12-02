@@ -1275,17 +1275,21 @@ function _simularLiberdade({ pessoas, patrimonioInicial, rendaMensalDesejadaApos
   // descrição também — usado pro gráfico marcar o momento de cada objetivo
   // (estilo XP: números no gráfico indicando quando cada um é realizado).
   const saques = []; // { mes, valor, descricao }
-  (objetivosExtras || []).forEach(obj => {
+  (objetivosExtras || []).forEach((obj, idObj) => {
     const pessoa = _resolverPessoa(obj.atribuidoA, pessoas);
     const mesAlvo = _mesesAteIdade(pessoa, obj.idadeAtingimento);
     const descricao = obj.descricao || 'Objetivo';
     if (obj.frequencia === 'unica') {
-      saques.push({ mes: mesAlvo, valor: obj.valor, descricao });
+      saques.push({ mes: mesAlvo, valor: obj.valor, descricao, idObj });
     } else {
       const n = Math.max(1, obj.numOcorrencias || 1);
-      for (let k = 0; k < n; k++) saques.push({ mes: mesAlvo + k * 12, valor: obj.valor / n, descricao });
+      for (let k = 0; k < n; k++) saques.push({ mes: mesAlvo + k * 12, valor: obj.valor / n, descricao, idObj });
     }
   });
+  // Menor cobertura (patrimônio disponível / valor do saque, limitada a 1)
+  // entre os saques de cada objetivo. Alimenta o indicador "Diagnóstico do
+  // Planejamento" da tela (liberdade.html).
+  const coberturaObjetivo = (objetivosExtras || []).map(() => 1);
 
   let patrimonio = patrimonioInicial || 0;
   const serieAtual = [];
@@ -1307,7 +1311,11 @@ function _simularLiberdade({ pessoas, patrimonioInicial, rendaMensalDesejadaApos
 
     patrimonio += netMes;
 
-    saques.filter(s => s.mes === mes).forEach(s => { patrimonio -= s.valor; });
+    saques.filter(s => s.mes === mes).forEach(s => {
+      const cob = s.valor > 0 ? Math.max(0, Math.min(1, patrimonio / s.valor)) : 1;
+      if (cob < coberturaObjetivo[s.idObj]) coberturaObjetivo[s.idObj] = cob;
+      patrimonio -= s.valor;
+    });
 
     patrimonio *= (1 + i);
     // Trava em zero — patrimônio negativo não faz sentido no gráfico (não
@@ -1361,9 +1369,21 @@ function _simularLiberdade({ pessoas, patrimonioInicial, rendaMensalDesejadaApos
       : falta * i / (Math.pow(1 + i, mesAposentadoria) - 1);
   }
 
+  const coberturaAposentadoria = patrimonioConsumo > 0
+    ? Math.max(0, Math.min(1, patrimonioNaAposentadoria / patrimonioConsumo))
+    : 1;
+  const atingimentoObjetivos = [
+    { descricao: 'Aposentadoria', pct: Math.floor(coberturaAposentadoria * 100) },
+    ...(objetivosExtras || []).map((obj, idx) => ({
+      descricao: obj.descricao || 'Objetivo',
+      pct: Math.floor(coberturaObjetivo[idx] * 100),
+    })),
+  ];
+
   return {
     serieAtual,
     marcadores,
+    atingimentoObjetivos,
     mesAposentadoria,
     necessidadeMensalAposentadoria: Math.round(necessidadeMensalAposentadoria),
     despesaContinuaAposAposentadoria: Math.round(despesaContinuaAposAposentadoria),
@@ -1376,6 +1396,31 @@ function _simularLiberdade({ pessoas, patrimonioInicial, rendaMensalDesejadaApos
       aporteAdicionalSugerido: Math.round(aporteAdicionalSugerido),
     },
   };
+}
+
+// Tetos de entrada do Mapa da Liberdade (02/12/2026, auditoria de segurança).
+// Sem eles, uma conta logada podia mandar expectativaVida ou numOcorrencias
+// enormes e travar a instância (o motor roda mês a mês). Tetos alinhados à tela
+// (idades até 120, 3 objetivos extras, parcelas do objetivo até 30) com folga;
+// rendas e despesas não têm teto na tela, então o servidor aceita até 100.
+const _LIM_LIBERDADE = { idadeMax: 120, objetivosMax: 3, numOcorrenciasMax: 60, rendasDespesasMax: 100 };
+function _erroLimitesLiberdade({ pessoas, objetivosExtras, rendasDespesas }) {
+  const L = _LIM_LIBERDADE;
+  for (const p of (pessoas || [])) {
+    if ([p.idadeAtual, p.idadeAposentadoria, p.expectativaVida].some(v => !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > L.idadeMax)) {
+      return `As idades devem estar entre 0 e ${L.idadeMax} anos.`;
+    }
+  }
+  if (Array.isArray(objetivosExtras)) {
+    if (objetivosExtras.length > L.objetivosMax) return `No máximo ${L.objetivosMax} objetivos extras.`;
+    if (objetivosExtras.some(o => o && o.numOcorrencias != null && (!Number.isFinite(Number(o.numOcorrencias)) || Number(o.numOcorrencias) > L.numOcorrenciasMax))) {
+      return `O número de parcelas de um objetivo vai até ${L.numOcorrenciasMax}.`;
+    }
+  }
+  if (Array.isArray(rendasDespesas) && rendasDespesas.length > L.rendasDespesasMax) {
+    return `No máximo ${L.rendasDespesasMax} rendas e despesas.`;
+  }
+  return null;
 }
 
 exports.simularLiberdadeFinanceira = onCall(async (request) => {
@@ -1400,6 +1445,8 @@ exports.simularLiberdadeFinanceira = onCall(async (request) => {
   if (!rendaMensalDesejadaAposentadoria || rendaMensalDesejadaAposentadoria <= 0) {
     throw new HttpsError('invalid-argument', 'rendaMensalDesejadaAposentadoria é obrigatória e deve ser positiva.');
   }
+  const erroLimite = _erroLimitesLiberdade({ pessoas, objetivosExtras, rendasDespesas });
+  if (erroLimite) throw new HttpsError('invalid-argument', erroLimite);
 
   const resultado = _simularLiberdade({
     pessoas,
@@ -11521,7 +11568,25 @@ async function _contextoTrilogia(request) {
   if (!snap.exists) throw new HttpsError('permission-denied', 'A TrilogIA está disponível só no Dashboard pessoal.');
   const md = snap.data() || {};
   const cfg = await _lerCfgTrilogia();
-  return { uid, md, isAdmin, liberado: trilogiaLib.liberado(cfg, md.email, isAdmin) };
+  return { uid, md, isAdmin, cfg, liberado: trilogiaLib.liberado(cfg, md.email, isAdmin) };
+}
+
+/**
+ * Reserva uma pergunta do limite diário da conta (contador em
+ * mentoradas/{uid}.trilogiaUsoDia, dia no horário de Brasília). Transação para
+ * duas perguntas simultâneas não passarem do limite. Sem índice novo.
+ * Retorna { ok, usadas }.
+ */
+async function _reservarUsoTrilogia(uid, limite) {
+  const ref = db.collection('mentoradas').doc(uid);
+  const dia = hoje();
+  return db.runTransaction(async (tx) => {
+    const d = (await tx.get(ref)).data() || {};
+    const u = d.trilogiaUsoDia && d.trilogiaUsoDia.data === dia ? (Number(d.trilogiaUsoDia.n) || 0) : 0;
+    if (u >= limite) return { ok: false, usadas: u };
+    tx.update(ref, { trilogiaUsoDia: { data: dia, n: u + 1 } });
+    return { ok: true, usadas: u + 1 };
+  });
 }
 
 function _mesAnoTrilogia(data) {
@@ -11597,6 +11662,7 @@ exports.perguntarTrilogia = onCall({ secrets: [sAnthropic], timeoutSeconds: 60 }
 
   try {
     let pacote = null;
+    let indicador = null;
     const base = db.collection('mentoradas').doc(ctx.uid);
 
     if (perguntaId === 'sobra_mudou' || perguntaId === 'limite_estourado') {
@@ -11635,8 +11701,11 @@ exports.perguntarTrilogia = onCall({ secrets: [sAnthropic], timeoutSeconds: 60 }
       const snap = await base.collection('reservas').get();
       // Prazo da tela de Reservas (dataMeta) e rendimento pelo perfil de
       // investidor, as mesmas taxas do Mapa da Liberdade (27/11/2026).
-      pacote = trilogiaLib.pacoteReservas(snap.docs.map(d => d.data()), { perfil: ctx.md.perfil, hojeISO: hoje() });
+      const reservasDocs = snap.docs.map(d => d.data());
+      pacote = trilogiaLib.pacoteReservas(reservasDocs, { perfil: ctx.md.perfil, hojeISO: hoje() });
       if (!pacote) return responderFixo('sem_reservas', trilogiaLib.TEXTOS_ESTADO.sem_reservas);
+      // Medidor da tela, calculado pelo código (não passa pelo modelo).
+      indicador = trilogiaLib.indicadorReservasTrilogia(reservasDocs, { perfil: ctx.md.perfil, hojeISO: hoje() });
     } else if (perguntaId === 'liberdade_meta') {
       // A meta é a reserva de longo prazo cadastrada; o Mapa da Liberdade entra
       // só como complemento (viver de renda), 27/11/2026.
@@ -11649,7 +11718,7 @@ exports.perguntarTrilogia = onCall({ secrets: [sAnthropic], timeoutSeconds: 60 }
         && r.pessoas.every(p => p && p.idadeAtual != null && p.idadeAposentadoria != null && p.expectativaVida != null
           && p.idadeAposentadoria > p.idadeAtual && p.expectativaVida > p.idadeAposentadoria);
       let mapa = null;
-      if (pessoasOk && r.rendaMensalDesejadaAposentadoria > 0) {
+      if (pessoasOk && r.rendaMensalDesejadaAposentadoria > 0 && !_erroLimitesLiberdade(r)) {
         try {
           mapa = { respostas: r, resultado: _simularLiberdade({
             pessoas: r.pessoas,
@@ -11665,6 +11734,13 @@ exports.perguntarTrilogia = onCall({ secrets: [sAnthropic], timeoutSeconds: 60 }
       if (!pacote) return responderFixo('sem_mapa', trilogiaLib.TEXTOS_ESTADO.sem_mapa);
     }
 
+    // Limite diário por conta, só para perguntas que chamam o modelo. Admin vendo
+    // a conta de outra pessoa não consome a cota dela.
+    if (!(ctx.isAdmin && request.auth.uid !== ctx.uid)) {
+      const uso = await _reservarUsoTrilogia(ctx.uid, trilogiaLib.limiteDiario(ctx.cfg));
+      if (!uso.ok) return responderFixo('limite_diario', trilogiaLib.TEXTOS_ESTADO.limite_diario);
+    }
+
     const resp = await trilogiaLib.gerarResposta(
       perguntaId, pacote,
       (payload) => fechamentoLib.chamarHaiku(null, {
@@ -11675,7 +11751,7 @@ exports.perguntarTrilogia = onCall({ secrets: [sAnthropic], timeoutSeconds: 60 }
     );
     const cta = trilogiaLib.ctaConsultoria(perguntaId, pacote);
     await registrar({ estado: 'ok', ...resp, ctaConsultoria: !!cta });
-    return { estado: 'ok', perguntaId, texto: resp.texto, origem: resp.origem, cta };
+    return { estado: 'ok', perguntaId, texto: resp.texto, origem: resp.origem, cta, indicador };
   } catch (err) {
     console.error(`[trilogia] erro em ${perguntaId}:`, err);
     await registrar({ estado: 'erro', origem: 'regra', motivo: String(err && err.message || err).slice(0, 200) });

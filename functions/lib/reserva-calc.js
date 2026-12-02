@@ -84,6 +84,49 @@ function situacaoNaData(r, { i, hojeISO }) {
   return { dataMeta, meses: n, previsto, suficiente, faltaria: suficiente ? 0 : meta - previsto, aporteNecessario: nec };
 }
 
+/**
+ * Indicador das reservas (02/12/2026), mesmo desenho do "Diagnóstico do
+ * Planejamento" do Mapa da Liberdade. Por reserva: valor previsto na data-meta
+ * dividido pela meta, limitado a 100%. Reserva completa conta 100%. Prazo
+ * vencido usa o acumulado. Sem data-meta não dá para projetar: fica fora do
+ * percentual e do "atinge X de Y" (semDataMeta). Percentual geral = soma do que
+ * cada reserva alcança (até a sua meta) sobre a soma das metas. Arredonda para
+ * baixo, para 99,6% não contar como atingido.
+ * Espelhado em js/reserva-indicador.js (teste de paridade em js/test).
+ * Retorna null se nenhuma reserva puder ser projetada.
+ */
+function indicadorReservas(reservas, { i, hojeISO }) {
+  const itens = [];
+  let somaBase = 0, somaMeta = 0;
+  (reservas || []).filter(r => r && Number(r.meta) > 0).forEach(r => {
+    const meta = Number(r.meta), acum = Math.max(0, Number(r.acumulado) || 0);
+    const nome = String(r.nome || 'Reserva');
+    if (acum >= meta - 0.5) {
+      itens.push({ nome, pct: 100, atinge: true });
+      somaBase += meta; somaMeta += meta;
+      return;
+    }
+    const s = situacaoNaData(r, { i, hojeISO });
+    if (s.semDataMeta) { itens.push({ nome, pct: null, atinge: false, semDataMeta: true }); return; }
+    const base = s.dataMetaPassou ? acum : s.previsto;
+    const atinge = !s.dataMetaPassou && !!s.suficiente;
+    const pct = atinge ? 100 : Math.min(99, Math.floor(Math.max(0, base) / meta * 100));
+    itens.push({ nome, pct, atinge, ...(s.dataMetaPassou ? { prazoVencido: true } : {}) });
+    somaBase += Math.min(Math.max(0, base), meta); somaMeta += meta;
+  });
+  const projetaveis = itens.filter(x => x.pct != null);
+  if (!projetaveis.length) return null;
+  const geral = somaMeta > 0 ? Math.floor(somaBase / somaMeta * 100) : 100;
+  const atingem = projetaveis.filter(x => x.atinge).length;
+  return {
+    pct: atingem === projetaveis.length ? 100 : Math.min(99, geral),
+    atingem,
+    total: projetaveis.length,
+    semDataMeta: itens.length - projetaveis.length,
+    itens,
+  };
+}
+
 module.exports = {
   TAXA_ANUAL_POR_PERFIL,
   taxaDoPerfil,
@@ -93,4 +136,5 @@ module.exports = {
   aporteNecessario,
   mesesComRendimento,
   situacaoNaData,
+  indicadorReservas,
 };
