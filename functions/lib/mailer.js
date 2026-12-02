@@ -1954,6 +1954,76 @@ function emailNovidadesOut2026(nome) {
  * E-mail: nova identidade visual (10/11/2026) e novidades de 05/11 a
  * 10/11/2026. Só pra ativas. Texto em comunicado-visual-nov2026-rascunho.md.
  */
+/**
+ * Comunicado de dezembro/2026 (cobre 11/11 a 02/12/2026). Texto aprovado pela
+ * Flávia em 01/12; WhatsApp e Minha conta liberados em 02/12. O nome já vem
+ * tratado (apelido ou primeiro nome) por _nomeTratamento no index.js.
+ */
+function emailNovidadesDez2026(nome) {
+  const tratamento = esc(String(nome || '').trim() || 'você');
+  const item = (emoji, titulo, desc) =>
+    `<tr><td style="padding:11px 0;border-bottom:1px solid #f3f4f6;vertical-align:top;">
+      <table cellpadding="0" cellspacing="0" border="0" width="100%"><tr>
+        <td style="width:28px;vertical-align:top;padding-top:2px;font-size:18px;">${emoji}</td>
+        <td style="padding-left:10px;">
+          <p style="margin:0 0 3px;font-size:13px;font-weight:700;color:#0D2B45;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">${titulo}</p>
+          <p style="margin:0;font-size:12px;color:#6b7280;line-height:1.55;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">${desc}</p>
+        </td>
+      </tr></table>
+    </td></tr>`;
+  const secao = (titulo) =>
+    `<tr><td style="padding:18px 0 6px;">
+      <p style="margin:0;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#9ca3af;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;">${titulo}</p>
+    </td></tr>`;
+
+  return layout(`
+    <h2 style="${S.h2}">Novidades de dezembro no Dashboard Trilogia</h2>
+    <p style="${S.p}">Olá, ${tratamento}!</p>
+    <p style="${S.p}">
+      Fechamos novembro com várias melhorias no Dashboard, algumas pedidas por vocês. A principal:
+      <strong>agora você pode receber os lembretes do Dashboard também pelo WhatsApp.</strong>
+    </p>
+
+    <table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom:8px;">
+      ${secao('💬 Lembretes pelo WhatsApp')}
+      ${item('📲','Os mesmos lembretes do e-mail, agora no WhatsApp','O aviso de que o orçamento do mês está aberto, o fechamento do mês com a sua nota e a prioridade, e o lembrete do aporte. Na PJ: caixa abaixo do mínimo e contas vencendo no dia.')}
+      ${item('🔒','Sem valores na mensagem','Por segurança, o WhatsApp leva só o aviso, a nota e a prioridade. Os números ficam no e-mail e no Dashboard.')}
+      ${item('✅','Só com o seu aceite','No seu próximo acesso, o Dashboard pergunta se você quer receber. Você pode sair quando quiser, respondendo SAIR ou desmarcando em Minha conta.')}
+      ${item('📧','O e-mail continua chegando normalmente','O WhatsApp é um complemento: nada muda nos e-mails que você já recebe.')}
+
+      ${secao('👤 Minha conta')}
+      ${item('✍️','Como você quer ser chamada','Escolha o seu apelido. Ele aparece na saudação da página inicial, nos e-mails e nas mensagens de WhatsApp.')}
+      ${item('📞','Seus dados em um lugar só','Celular, data de nascimento e o aceite do WhatsApp, para você mesma atualizar.')}
+      ${item('📨','Troca de e-mail com segurança','O e-mail é o seu login, então a troca é feita pela Flávia: um botão já abre o pedido pronto.')}
+      ${item('⬇️','Cópia dos seus dados','O botão de baixar todos os seus dados (LGPD) também fica aqui. Minha conta fica no topo da página inicial, no computador.')}
+
+      ${secao('🔔 Notificações e e-mails')}
+      ${item('📱','As notificações no celular agora chegam','Quem instalou o Dashboard no celular passa a receber os avisos do mês, com o ícone do Dashboard na barra de notificações.')}
+      ${item('💌','E-mails mais pessoais','Os e-mails do Dashboard agora tratam você pelo primeiro nome ou pelo apelido que você escolher em Minha conta.')}
+      ${item('🏷️','Um nome só: Dashboard Trilogia','Telas, e-mails e o ícone do aplicativo passaram a usar o mesmo nome.')}
+
+      ${secao('📊 Orçamento')}
+      ${item('💰','Saldo da conta certo logo ao abrir','O saldo inicial da conta aparece na hora, sem precisar recarregar a tela.')}
+      ${item('🧾','Faturas do cartão em Contas a pagar','No celular, a fatura fechada que ainda não foi paga aparece em Contas a pagar, junto das outras contas do mês, para você confirmar o pagamento ali mesmo.')}
+      ${item('🔁','Transferências com o nome certo','No celular, na aba Lançamentos, a transferência mostra o nome da outra conta corretamente.')}
+      ${item('✕','Pular uma fixa ficou mais simples','Nas despesas fixas a confirmar, o botão de pular este mês virou um ✕.')}
+
+      ${secao('🎯 Fechamento do mês')}
+      ${item('📈','Prazo das reservas mais realista','O fechamento agora calcula o prazo das suas reservas considerando o rendimento, com a data-meta que você cadastrou e a taxa do seu perfil de investidor. Assim ele diz com mais precisão se o aporte de hoje é suficiente.')}
+
+      ${secao('🏢 Dashboard PJ')}
+      ${item('📅','Alerta de vencimentos do dia','O e-mail das contas a pagar, impostos e recebimentos que vencem no dia voltou a chegar.')}
+      ${item('💼','Alerta de caixa baixo mais certeiro','Ele compara a reserva mínima com o saldo que você informa no Fluxo de Caixa. Se o saldo estiver há mais de 15 dias sem atualizar, o alerta pede a atualização em vez de afirmar que o caixa está baixo.')}
+      ${item('🧾','DRE sem despesas canceladas','Despesa cancelada não entra mais no resultado do mês.')}
+    </table>
+
+    <a href="https://dashboard.flaviaschusciman.com/" style="${S.btn}">Abrir o Dashboard</a>
+
+    <p style="${S.p}">Qualquer dúvida, é só responder este e-mail ou me chamar no WhatsApp.</p>
+    <p style="${S.p}">Um abraço,<br>Flávia</p>
+  `);
+}
+
 function emailNovidadesVisualNov2026(nome) {
   const primeiroNome = (nome || 'você').split(' ')[0];
   const item = (emoji, titulo, desc) =>
@@ -2475,6 +2545,7 @@ module.exports = {
   emailNovidadesOut2026,
   emailNovidadesNov2026,
   emailNovidadesVisualNov2026,
+  emailNovidadesDez2026,
   emailPoliticaInvestimentosNov2026,
   emailPoliticaPrivacidadeOut2026,
   emailPoliticaPrivacidadeNov2026,

@@ -166,13 +166,13 @@
     <!-- Dashboard de cara nova (10/11/2026, comunicado) — some de vez ao fechar. -->
     <div class="novidades-pj hidden" id="novidadesPJ">
       <button class="novidades-pj-fechar" id="btnFecharNovidadesPJ" title="Fechar">×</button>
-      <div class="novidades-pj-titulo">✨ O Dashboard PJ está de cara nova</div>
-      <div class="novidades-pj-desc">Nova identidade visual: menu do topo em pílulas com a tela atual em dourado, cartões mais leves e números em destaque. Nada mudou de lugar e nenhum número mudou.</div>
+      <div class="novidades-pj-titulo">💬 Novidades na PJ</div>
+      <div class="novidades-pj-desc">Alerta de vencimentos do dia de volta, caixa baixo mais certeiro e DRE sem despesas canceladas. E agora os alertas também pelo WhatsApp.</div>
       <ul class="hidden" id="novidadesPJLista">
-        <li>💛 <strong>Menu em pílulas:</strong> a tela em que você está fica destacada em dourado no menu do topo.</li>
-        <li>🪟 <strong>Cartões mais leves:</strong> sem bordas, com fundo suave e cantos arredondados, em todas as telas do PJ.</li>
-        <li>🔢 <strong>Números em destaque:</strong> os totais do topo ficaram mais fáceis de ler.</li>
-        <li>👆 <strong>Botões maiores:</strong> mais fáceis de tocar no celular e de clicar no computador.</li>
+        <li>📅 <strong>Vencimentos do dia:</strong> o e-mail das contas a pagar, impostos e recebimentos que vencem no dia voltou a chegar.</li>
+        <li>💼 <strong>Caixa baixo:</strong> compara a reserva mínima com o saldo informado no Fluxo de Caixa e pede atualização quando o saldo tem mais de 15 dias.</li>
+        <li>🧾 <strong>DRE:</strong> despesa cancelada não entra mais no resultado do mês.</li>
+        <li>💬 <strong>WhatsApp:</strong> caixa baixo e vencimentos do dia também pelo WhatsApp, sem valores, com o mesmo aceite da sua conta pessoal.</li>
       </ul>
       <button class="novidades-pj-toggle" id="btnVerNovidadesPJ">Ver detalhes ▾</button>
     </div>
@@ -793,8 +793,8 @@
     }
     document.getElementById('btnFecharModalRecebimentos').addEventListener('click', () => modalRecebimentos.classList.add('hidden'));
 
-    // Banner do comunicado "Dashboard de cara nova" (10/11/2026) — aparece até ela fechar (fica salvo no navegador).
-    const NOVIDADES_PJ_KEY = 'notif_novidades_pj_visual_nov2026';
+    // Banner do comunicado de dezembro (02/12/2026): aparece até ela fechar (fica salvo no navegador).
+    const NOVIDADES_PJ_KEY = 'notif_novidades_pj_dez2026';
     (() => {
       let visto = false;
       try { visto = localStorage.getItem(NOVIDADES_PJ_KEY) === '1'; } catch (_) {}

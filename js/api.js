@@ -1532,6 +1532,11 @@ export async function anunciarPoliticaPrivacidadeOut2026() {
 }
 
 /** Aviso da Política de Privacidade com IA (nov/2026). modo: 'contar' | 'teste' | 'todas'. Admin only. */
+/** Comunicado de dezembro/2026. modo: 'contar' | 'teste' | 'todas'. */
+export async function anunciarNovidadesDez2026(modo, forcar = false) {
+  return call('anunciarNovidadesDez2026')({ modo, forcar });
+}
+
 export async function anunciarPoliticaPrivacidadeNov2026(modo, forcar = false) {
   return call('anunciarPoliticaPrivacidadeNov2026')({ modo, forcar });
 }

@@ -1262,8 +1262,8 @@ async function init(user) {
         }
       } catch (_) { /* sem sessionStorage: segue na home */ }
       document.getElementById('userDisplayName').textContent = user.displayName || user.email;
-      // Minha conta (30/11/2026): em teste só para estas contas (o servidor também confere).
-      if (!VIEW_AS_UID && ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'].includes(String(user.email || '').toLowerCase())) {
+      // Minha conta: liberada para todas em 02/12/2026 (só no PC; o CSS esconde no celular).
+      if (!VIEW_AS_UID) {
         document.getElementById('linkMinhaConta').style.display = 'inline-block';
       }
       let admin = await isAdmin();
@@ -2507,6 +2507,26 @@ async function init(user) {
             { emoji: '📅', titulo: 'Despesa fixa anual', desc: 'IPVA, IPTU, anuidade: escolha o dia e o mês, e ela aparece todo ano.' },
             { emoji: '📈', titulo: 'Oscilação na reserva de longo prazo', desc: 'Ao atualizar a corretora, a variação do mercado vai direto para a reserva acima de 10 anos.' },
             { emoji: '🖼️', titulo: 'Mural de desejos', desc: 'Nova ferramenta na Minha Jornada: monte o seu mural, ou atualize o seu, com o ChatGPT. Lindo e funcional, com o custo e o prazo de cada desejo.' },
+          ],
+        });
+      }
+
+      // ⓪-r Novidades de dezembro (11/11 a 02/12/2026): WhatsApp e Minha conta.
+      // Por último no código para ficar no topo da lista.
+      if (!localStorage.getItem('notif_novidades_dez2026')) {
+        notifs.unshift({ id: 'novidades-dez2026', type: 'novidades', key: 'notif_novidades_dez2026', icon: '💬', _expansivel: true,
+          titulo: 'Novidades de dezembro',
+          desc: 'Lembretes pelo WhatsApp, Minha conta para escolher como você quer ser chamada, notificações no celular e melhorias no Orçamento e na PJ.',
+          cta: { label: 'Abrir Minha conta', href: 'conta.html' },
+          itens: [
+            { emoji: '💬', titulo: 'Lembretes pelo WhatsApp', desc: 'Orçamento do mês, fechamento com a nota e a prioridade, e o aporte. Só com o seu aceite, sem valores na mensagem.' },
+            { emoji: '👤', titulo: 'Minha conta', desc: 'Apelido, celular, nascimento, WhatsApp e cópia dos seus dados. No topo da página inicial, no computador.' },
+            { emoji: '📱', titulo: 'Notificações no celular', desc: 'Os avisos do mês agora chegam, com o ícone do Dashboard.' },
+            { emoji: '💌', titulo: 'E-mails pelo seu nome', desc: 'Pelo primeiro nome ou pelo apelido que você escolher.' },
+            { emoji: '💰', titulo: 'Saldo certo ao abrir', desc: 'O saldo inicial da conta aparece na hora no Orçamento.' },
+            { emoji: '🧾', titulo: 'Faturas em Contas a pagar', desc: 'No celular, a fatura fechada aparece junto das contas do mês.' },
+            { emoji: '📈', titulo: 'Prazo das reservas mais realista', desc: 'O fechamento considera o rendimento, a data-meta e o seu perfil.' },
+            { emoji: '🏢', titulo: 'PJ', desc: 'Alerta de vencimentos do dia de volta, caixa baixo mais certeiro e DRE sem despesas canceladas.' },
           ],
         });
       }

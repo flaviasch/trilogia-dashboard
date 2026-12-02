@@ -83,6 +83,7 @@ const {
   emailNovidadesOut2026,
   emailNovidadesNov2026,
   emailNovidadesVisualNov2026,
+  emailNovidadesDez2026,
   emailPoliticaInvestimentosNov2026,
   emailPoliticaPrivacidadeOut2026,
   emailPoliticaPrivacidadeNov2026,
@@ -12699,6 +12700,51 @@ async function _destinatariasPoliticaPrivacidadeNov2026() {
  *   'teste'  → envia só para o e-mail da Flávia, não grava status
  *   'todas'  → envia para todas as destinatárias e grava config/comunicados
  */
+/**
+ * Comunicado de dezembro/2026 (cobre 11/11 a 02/12/2026): WhatsApp, Minha conta,
+ * notificações, Orçamento, Fechamento e PJ. Texto aprovado pela Flávia em 01/12.
+ * Só ativas. data.modo: 'contar' | 'teste' (só para a Flávia) | 'todas'.
+ * Trava contra reenvio: depois de enviado, só com forcar: true.
+ */
+exports.anunciarNovidadesDez2026 = onCall({ secrets: SECRETS_EMAIL, timeoutSeconds: 540 }, async (request) => {
+  requireAdmin(request);
+  const modo = request.data?.modo;
+  if (!['contar', 'teste', 'todas'].includes(modo)) {
+    throw new HttpsError('invalid-argument', "modo deve ser 'contar', 'teste' ou 'todas'.");
+  }
+  const subject = 'Seu Dashboard agora fala com você também pelo WhatsApp';
+
+  if (modo === 'teste') {
+    const eu = (await db.collection('mentoradas').where('email', '==', ADMIN_EMAIL).limit(1).get()).docs[0]?.data() || { nome: 'Flávia' };
+    await sendEmail({ to: ADMIN_EMAIL, subject, html: emailNovidadesDez2026(_nomeTratamento(eu)) });
+    return { ok: true, modo, enviados: 1, erros: 0 };
+  }
+
+  const mentoradas = (await getAtivas()).filter(m => m.email);
+  if (modo === 'contar') return { ok: true, modo, total: mentoradas.length };
+
+  const jaEnviado = (await db.collection('config').doc('comunicados').get()).data()?.novidadesDez2026?.enviadoEm;
+  if (jaEnviado && request.data?.forcar !== true) {
+    throw new HttpsError('failed-precondition', 'Este comunicado já foi enviado. Para reenviar, confirme o reenvio.');
+  }
+
+  let enviados = 0, erros = 0;
+  for (const m of mentoradas) {
+    try {
+      await sendEmail({ to: m.email, subject, html: emailNovidadesDez2026(_nomeTratamento(m)) });
+      enviados++;
+    } catch (err) {
+      console.error(`[anunciarNovidadesDez2026] Erro ao enviar para ${maskEmail(m.email)}:`, err.message);
+      erros++;
+    }
+  }
+  await db.collection('config').doc('comunicados').set(
+    { novidadesDez2026: { enviadoEm: admin.firestore.FieldValue.serverTimestamp(), enviados, erros } },
+    { merge: true }
+  );
+  return { ok: true, modo, enviados, erros };
+});
+
 exports.anunciarPoliticaPrivacidadeNov2026 = onCall({ secrets: SECRETS_EMAIL, timeoutSeconds: 540 }, async (request) => {
   requireAdmin(request);
   const modo = request.data?.modo;
@@ -15636,7 +15682,11 @@ async function _waTitularPJ(uid) {
 // Gate inicial: só as contas de teste abaixo (feedback_deploy_gate_teste).
 const _MINHA_CONTA_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
 
+// Liberada para todas em 02/12/2026 (ok da Flávia). Para voltar ao teste,
+// troque o retorno por _MINHA_CONTA_ALLOWLIST.includes(...).
+const _MINHA_CONTA_PARA_TODAS = true;
 function _minhaContaLiberada(email) {
+  if (_MINHA_CONTA_PARA_TODAS) return true;
   return _MINHA_CONTA_ALLOWLIST.includes(String(email || '').trim().toLowerCase());
 }
 
