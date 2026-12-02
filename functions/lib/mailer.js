@@ -1340,6 +1340,31 @@ function emailFechamentoMensal(nome, d, textoLeitura) {
   // Reserva
   const r = d.reserva;
   let blocoRes;
+  // Indicador das reservas na data-meta (02/12/2026). Montado pelo código, fora do
+  // texto da IA. Barra em tabela (não SVG, que Gmail e Outlook não renderizam).
+  let blocoInd = '';
+  const ind = r.indicador;
+  if (r.existe && !r.completa && ind && ind.total > 0) {
+    const pctInd = Math.max(0, Math.min(100, Math.floor(Number(ind.pct) || 0)));
+    const cel = (cor, larg) => `<td${larg ? ` width="${larg}%"` : ''} style="background:${cor};height:8px;font-size:0;line-height:0;">&nbsp;</td>`;
+    const barra = pctInd >= 100 ? cel('#16a34a') : pctInd <= 0 ? cel('#e5e7eb') : cel('#CFAE65', pctInd) + cel('#e5e7eb', 100 - pctInd);
+    const md = r.maisDistante;
+    const linhaDistante = md
+      ? `${md.nome} chega a ${md.pct}% da meta em ${md.dataMeta}.${md.aporteNecessario ? ` Para chegar na data, o aporte precisaria ser de ${brl(md.aporteNecessario)} por mês.` : ''}`
+      : '';
+    const linhaSemData = ind.semDataMeta > 0
+      ? `${ind.semDataMeta === 1 ? '1 reserva está sem data-meta e ficou fora' : `${ind.semDataMeta} reservas estão sem data-meta e ficaram fora`} deste cálculo. Cadastre a data-meta na aba Reservas.`
+      : '';
+    blocoInd = `
+      <div style="background:#f8fafc;border-radius:8px;padding:14px;margin-bottom:10px;">
+        <div style="font-size:14px;font-weight:600;color:#0D2B45;margin-bottom:6px;${FONT}">Reservas projetadas na data-meta: ${pctInd}%</div>
+        <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr>${barra}</tr></table>
+        <div style="font-size:12px;color:#6b7280;margin-top:6px;${FONT}">Atinge ${ind.atingem} de ${ind.total} ${ind.total === 1 ? 'reserva' : 'reservas'} na data-meta, com os aportes atuais.</div>
+        ${linhaDistante ? `<div style="font-size:13px;color:#4b5563;margin-top:8px;${FONT}">${esc(linhaDistante)}</div>` : ''}
+        ${linhaSemData ? `<div style="font-size:12px;color:#6b7280;margin-top:6px;${FONT}">${esc(linhaSemData)}</div>` : ''}
+      </div>`;
+  }
+
   if (!r.existe) {
     blocoRes = pEsc('Cadastre sua reserva com meta e aporte mensal na aba Reservas e o fechamento passa a mostrar o prazo aqui.');
   } else if (r.completa) {
@@ -1364,7 +1389,7 @@ function emailFechamentoMensal(nome, d, textoLeitura) {
     const aporteLinha = d.aportePlanejado > 0
       ? `Aporte do mês: ${brl(d.aporteReal)} realizado para ${brl(d.aportePlanejado)} planejado.`
       : '';
-    blocoRes = `
+    blocoRes = `${blocoInd}
       <div style="background:#f8fafc;border-radius:8px;padding:14px;">
         <div style="font-size:14px;font-weight:600;color:#0D2B45;margin-bottom:6px;${FONT}">${esc(f.nome)}: ${f.percentual}% da meta</div>
         <div style="background:#e5e7eb;border-radius:6px;height:8px;"><div style="width:${f.percentual}%;background:#CFAE65;height:8px;border-radius:6px;"></div></div>

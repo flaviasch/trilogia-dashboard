@@ -49,6 +49,31 @@ function categoriasEstouradas(itens, categoriasLimite, normCat, max = 3) {
 // ─── Reservas: foco, percentual e prazo ──────────────────────────────────────
 
 /**
+ * Reserva mais distante da meta na data-meta (menor percentual projetado entre
+ * as que não chegam e ainda têm prazo), com o aporte que faria chegar. Usa o
+ * indicador, que mantém a mesma ordem de `lista`. Só o e-mail usa; não vai à IA.
+ */
+function _reservaMaisDistanteNaData(lista, indicador, i, hojeISO) {
+  if (!indicador) return null;
+  const RC = require('./reserva-calc');
+  let pior = null;
+  indicador.itens.forEach((it, idx) => {
+    if (it.pct == null || it.atinge || it.prazoVencido) return;
+    if (!pior || it.pct < pior.pct) pior = { idx, pct: it.pct };
+  });
+  if (!pior) return null;
+  const r = lista[pior.idx];
+  const sit = RC.situacaoNaData(r, { i, hojeISO });
+  if (sit.previsto == null) return null;
+  return {
+    nome: String(r.nome || 'Reserva'),
+    pct: pior.pct,
+    dataMeta: sit.dataMeta,
+    aporteNecessario: sit.aporteNecessario != null ? r2(sit.aporteNecessario) : null,
+  };
+}
+
+/**
  * Reservas pendentes seguem a definição da tela (acumulado < meta). O foco é a
  * reserva com menor percentual concluído.
  *
@@ -65,14 +90,17 @@ function resumoReservas(reservas, opts = {}) {
   const hoje = (opts && opts.hojeISO) || new Date().toISOString().slice(0, 10);
   const rendimento = { taxaAnual: taxa.taxaAnual, perfil: taxa.perfil };
   const lista = (reservas || []).filter(r => r && Number(r.meta) > 0);
+  // Indicador na data-meta (02/12/2026), mesma conta da tela de Reservas e da TrilogIA.
+  const indicador = RC.indicadorReservas(lista, { i: taxa.i, hojeISO: hoje });
+  const maisDistante = _reservaMaisDistanteNaData(lista, indicador, taxa.i, hoje);
   if (!lista.length) {
-    return { existe: false, completa: false, foco: null, prazoMeses: null, aportePlanejado: 0, totalAcumulado: 0, totalMeta: 0, rendimento, naData: null };
+    return { existe: false, completa: false, foco: null, prazoMeses: null, aportePlanejado: 0, totalAcumulado: 0, totalMeta: 0, rendimento, naData: null, indicador: null, maisDistante: null };
   }
   const totalAcumulado = r2(lista.reduce((s, r) => s + (Number(r.acumulado) || 0), 0));
   const totalMeta = r2(lista.reduce((s, r) => s + Number(r.meta), 0));
   const pendentes = lista.filter(r => (Number(r.acumulado) || 0) < Number(r.meta));
   if (!pendentes.length) {
-    return { existe: true, completa: true, foco: null, prazoMeses: null, aportePlanejado: 0, totalAcumulado, totalMeta, rendimento, naData: null };
+    return { existe: true, completa: true, foco: null, prazoMeses: null, aportePlanejado: 0, totalAcumulado, totalMeta, rendimento, naData: null, indicador, maisDistante: null };
   }
   const comPct = pendentes.map(r => ({ r, pct: (Number(r.acumulado) || 0) / Number(r.meta) }));
   comPct.sort((a, b) => a.pct - b.pct);
@@ -100,6 +128,8 @@ function resumoReservas(reservas, opts = {}) {
     totalMeta,
     rendimento,
     naData,
+    indicador,
+    maisDistante,
   };
 }
 
@@ -353,7 +383,12 @@ function validarTextoIA(textoBruto, dados) {
   // nomes antes de procurar produto financeiro (achado 02/11/2026, Luciana:
   // texto rejeitado só por citar a categoria Financiamento dela).
   if (PRODUTOS.test(semNomesDosDados(texto, dados))) return { ok: false, motivo: 'menção a produto financeiro' };
-  const permitidos = coletarNumerosPermitidos(dados);
+  // O indicador das reservas só aparece no e-mail, montado pelo código. A IA não o recebe,
+  // então os números dele não valem como "permitidos" no texto dela.
+  const base = dados && dados.reserva && (dados.reserva.indicador || dados.reserva.maisDistante)
+    ? { ...dados, reserva: { ...dados.reserva, indicador: undefined, maisDistante: undefined } }
+    : dados;
+  const permitidos = coletarNumerosPermitidos(base);
   const variantes = new Set();
   permitidos.forEach(n => { variantes.add(n); variantes.add(Math.round(n)); variantes.add(Math.round(Math.abs(n))); });
   for (const n of extrairNumeros(texto)) {

@@ -206,3 +206,65 @@ test('resumoReservas: com data-meta diz se é suficiente e qual aporte seria nec
   assert.equal(ok.naData.suficiente, true);
   assert.equal(ok.rendimento.taxaAnual, 4);
 });
+
+// ─── Indicador das reservas no e-mail (02/12/2026) ───────────────────────────
+const HOJE_IND = '2026-12-02';
+const RESERVAS_IND = [
+  { nome: 'Emergência', meta: 30000, acumulado: 30000, aporte: 0, dataMeta: '2027-06' },
+  { nome: 'Casa <b>', meta: 200000, acumulado: 20000, aporte: 800, dataMeta: '2030-01' },
+  { nome: 'Sem prazo', meta: 5000, acumulado: 100, aporte: 50 },
+];
+
+function dadosEmail(reserva) {
+  return {
+    mesNome: 'novembro de 2026', mesAtualNome: 'dezembro de 2026', proximoMesNome: 'dezembro de 2026',
+    nota: null,
+    orc: { receita: 8000, despesa: 6000, sobra: 2000, aporte: 500 },
+    pl: 50000, totalReservas: 50100,
+    categorias: { temLimites: false, estouradas: [] },
+    reserva, aporteReal: 500, aportePlanejado: 850,
+    prioridade: { codigo: 'x', texto: 'Completar o aporte da reserva.' },
+  };
+}
+
+test('resumoReservas traz o indicador e a reserva mais distante na data-meta', () => {
+  const r = F.resumoReservas(RESERVAS_IND, { perfil: 'moderado', hojeISO: HOJE_IND });
+  assert.equal(r.indicador.total, 2);
+  assert.equal(r.indicador.semDataMeta, 1);
+  assert.ok(r.indicador.pct >= 0 && r.indicador.pct <= 100);
+  assert.equal(r.maisDistante.nome, 'Casa <b>');
+  assert.ok(r.maisDistante.aporteNecessario > 800);
+  assert.equal(F.resumoReservas([], { hojeISO: HOJE_IND }).indicador, null);
+});
+
+test('e-mail de fechamento mostra o indicador sem SVG, sem travessão e com o nome escapado', () => {
+  const { emailFechamentoMensal } = require('../lib/mailer');
+  const r = F.resumoReservas(RESERVAS_IND, { perfil: 'moderado', hojeISO: HOJE_IND });
+  const html = emailFechamentoMensal('Ana Souza', dadosEmail(r), 'Texto de leitura do mês com números e contexto suficientes aqui.');
+  assert.match(html, /Reservas projetadas na data-meta: \d+%/);
+  assert.match(html, /Atinge 1 de 2 reservas na data-meta/);
+  assert.match(html, /chega a \d+% da meta em janeiro de 2030/);
+  assert.match(html, /1 reserva está sem data-meta e ficou fora/);
+  assert.ok(!/<svg/i.test(html));
+  assert.ok(!html.includes('Casa <b>'));
+  assert.ok(html.includes('Casa &lt;b&gt;'));
+  const trecho = html.slice(html.indexOf('Reservas projetadas'), html.indexOf('Prioridade para'));
+  assert.ok(!/[—–]/.test(trecho));
+});
+
+test('e-mail sem indicador (sem reserva ou tudo completo) não mostra o bloco', () => {
+  const { emailFechamentoMensal } = require('../lib/mailer');
+  const sem = F.resumoReservas([], { hojeISO: HOJE_IND });
+  assert.ok(!emailFechamentoMensal('Ana', dadosEmail(sem), 'Texto de leitura do mês com números e contexto suficientes aqui.').includes('Reservas projetadas'));
+  const completa = F.resumoReservas([{ nome: 'A', meta: 1000, acumulado: 1000 }], { hojeISO: HOJE_IND });
+  assert.ok(!emailFechamentoMensal('Ana', dadosEmail(completa), 'Texto de leitura do mês com números e contexto suficientes aqui.').includes('Reservas projetadas'));
+});
+
+test('validarTextoIA: número que só existe no indicador não é permitido ao texto da IA', () => {
+  const r = F.resumoReservas([{ nome: 'Casa', meta: 200000, acumulado: 20000, aporte: 800, dataMeta: '2030-01' }], { perfil: 'moderado', hojeISO: HOJE_IND });
+  const dados = dadosEmail(r);
+  const pct = r.indicador.pct;
+  assert.ok(![dados.orc.receita, dados.orc.despesa, dados.orc.sobra, dados.orc.aporte, dados.pl, dados.totalReservas, dados.aporteReal, dados.aportePlanejado].includes(pct));
+  const v = F.validarTextoIA(`Você recebeu 8000 reais e gastou 6000 reais, e as suas reservas chegam a ${pct} por cento do planejado no prazo.`, dados);
+  assert.equal(v.ok, false);
+});
