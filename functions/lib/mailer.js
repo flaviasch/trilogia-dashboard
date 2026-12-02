@@ -1349,7 +1349,10 @@ function emailFechamentoMensal(nome, d, textoLeitura) {
     const cel = (cor, larg) => `<td${larg ? ` width="${larg}%"` : ''} style="background:${cor};height:8px;font-size:0;line-height:0;">&nbsp;</td>`;
     const barra = pctInd >= 100 ? cel('#16a34a') : pctInd <= 0 ? cel('#e5e7eb') : cel('#CFAE65', pctInd) + cel('#e5e7eb', 100 - pctInd);
     const md = r.maisDistante;
-    const linhaDistante = md
+    // Se a reserva mais distante é a mesma do quadro de foco logo abaixo, a frase
+    // repetiria o aporte necessário: fica só no quadro (pedido da Flávia, 02/12/2026).
+    const mesmaDoFoco = !!(md && r.foco && String(md.nome || '') === String(r.foco.nome || ''));
+    const linhaDistante = md && !mesmaDoFoco
       ? `${md.nome} chega a ${md.pct}% da meta em ${md.dataMeta}.${md.aporteNecessario ? ` Para chegar na data, o aporte precisaria ser de ${brl(md.aporteNecessario)} por mês.` : ''}`
       : '';
     const linhaSemData = ind.semDataMeta > 0

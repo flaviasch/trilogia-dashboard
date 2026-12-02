@@ -268,3 +268,17 @@ test('validarTextoIA: número que só existe no indicador não é permitido ao t
   const v = F.validarTextoIA(`Você recebeu 8000 reais e gastou 6000 reais, e as suas reservas chegam a ${pct} por cento do planejado no prazo.`, dados);
   assert.equal(v.ok, false);
 });
+
+test('e-mail não repete a frase da reserva mais distante quando ela é a mesma do quadro de foco (02/12/2026)', () => {
+  const { emailFechamentoMensal } = require('../lib/mailer');
+  const r = F.resumoReservas([
+    { nome: 'Liberdade Financeira', meta: 5000000, acumulado: 500000, aporte: 5000, dataMeta: '2044-07' },
+    { nome: 'Emergência', meta: 30000, acumulado: 30000, aporte: 0, dataMeta: '2027-06' },
+  ], { perfil: 'arrojado', hojeISO: HOJE_IND });
+  assert.ok(r.maisDistante && r.foco, 'fixture precisa de foco e de reserva mais distante');
+  assert.equal(r.maisDistante.nome, r.foco.nome);
+  const html = emailFechamentoMensal('Ana', dadosEmail(r), 'Texto de leitura do mês com números e contexto suficientes aqui.');
+  assert.match(html, /Reservas projetadas na data-meta: \d+%/);
+  assert.ok(!/Liberdade Financeira chega a \d+% da meta/.test(html), 'a frase repetida não deve aparecer');
+  assert.ok(html.includes('Liberdade Financeira: '), 'o quadro de foco continua');
+});
