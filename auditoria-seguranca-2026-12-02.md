@@ -34,7 +34,8 @@ Nenhum.
 
 ## Não verificado
 
-- A tela não foi aberta no navegador.
+- O visual do medidor (tema claro e celular) não foi conferido por mim. Flávia confirmou que o medidor funciona.
+- Em produção: o limite diário de 10 perguntas e a recusa de entrada fora dos tetos do Mapa. Só os testes de lógica passaram.
 - A transação do contador diário não foi testada contra o emulador do Firestore.
 - `npm audit` e o console do Google Cloud ficaram fora desta rodada.
 - Não confirmei o que já está em produção da TrilogIA.
@@ -45,9 +46,23 @@ Nenhum.
 |---|---|---|---|
 | 1 | Deploy das funções: `firebase deploy --only functions:perguntarTrilogia,functions:simularLiberdadeFinanceira` | Antes de liberar a TrilogIA além do grupo de teste | Concluída em 02/12/2026 (só as duas funções) |
 | 2 | Deploy das telas: `git push origin main`, adicionando só os arquivos desta mudança | Junto com a ação 1 | Concluída em 02/12/2026 (commit 40514b1) |
-| 3 | Em conta de teste, fazer 11 perguntas no mesmo dia e confirmar a mensagem de limite. Enviar um Mapa com 4 objetivos e confirmar a recusa. | Logo após o deploy | Pendente |
+| 3 | Em conta de teste: (a) conferir o medidor, (b) fazer 11 perguntas no mesmo dia e confirmar a mensagem de limite, (c) enviar um Mapa com 4 objetivos e confirmar a recusa | Logo após o deploy | Parcial. (a) conferido por Flávia em 02/12/2026. (b) e (c) não foram testados em produção |
 | 4 | Testar a transação do contador diário no emulador do Firestore | Antes da fatia 2 | Pendente |
 | 5 | Definir o limite diário definitivo com o custo medido na fatia 2 | Fatia 2 | Pendente |
+
+## Adendo (02/12/2026): indicador das reservas no e-mail de fechamento
+
+Escopo: `functions/lib/fechamento.js`, `functions/lib/mailer.js` e o fluxo de envio do fechamento. Deploy em 02/12/2026.
+
+- **Baixo, corrigido no código:** a validação do texto da IA (`validarTextoIA`) aceita como "permitido" qualquer número que esteja em `dados`. Ao pôr o indicador em `dados.reserva`, os números dele passariam a ser aceitos no texto da IA, que não os recebe. A validação agora ignora `indicador` e `maisDistante`. Há teste que falha sem essa exclusão.
+- **Sem achado:** a IA continua recebendo só `dadosParaIA` (campos explícitos), sem o indicador e sem nomes de reserva novos. O nome da reserva no e-mail passa por `esc()` (teste com `<b>`). Nenhum dado novo vai a terceiros. A barra é tabela HTML, sem SVG nem imagem externa.
+- **Risco operacional (não é de segurança):** o e-mail sai para todas as ativas em 01/01 e não tem como desfazer. A mitigação é testar antes pela `previewFechamentoMensal` com `enviar: true`, que envia só para quem chama. O disparo avulso não deve ser usado para teste.
+- **Não verificado:** a renderização no Gmail e no Outlook, e o envio em produção.
+
+| # | Ação | Prazo | Status |
+|---|---|---|---|
+| 6 | Deploy das funções `previewFechamentoMensal`, `enviarFechamentoMensalAvulso` e `notifDia1` | Antes de 01/01 | Concluída em 02/12/2026 (42e93ad; ajuste d734c45) |
+| 7 | Prévia real por `previewFechamentoMensal` (`enviar: true`) em duas contas e conferência no Gmail web, celular e Outlook | Logo após o deploy, antes de 01/01 | Parcial. Prévia da conta da Flávia conferida no Gmail em 02/12/2026: bloco "Reservas projetadas na data-meta", barra em tabela e "Atinge N de M" corretos. A pedido dela, a frase da reserva mais distante saiu quando repete o quadro de foco (d734c45, com teste). Flávia aprovou em 03/12/2026. Não conferidos: conta com 4 reservas, Outlook e o caso de reserva sem data-meta (nenhuma conta ativa tem) |
 
 ## Próxima revisão sugerida
 
