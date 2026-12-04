@@ -10313,6 +10313,100 @@
     }
     const _TRF_FORA = '__fora__';
     const _TRF_FORA_NOME = 'Outra conta sua (fora do dashboard)';
+    // Pix sem o nome de quem recebeu ou mandou (04/12/2026, achado Luciana):
+    // o extrato do Uber Conta só diz "Pagamento via PIX", sem destinatário,
+    // então nem a IA nem regra nenhuma sabe se foi para outra conta dela
+    // (Pix de R$ 267 em 28/11). Essas linhas aparecem na revisão com
+    // "Não é transferência" já escolhido, e ela aponta a conta se for dela.
+    function _pixSemNome(descricao) {
+      const n = _normNomeConta(descricao);
+      if (!/\b(pix|ted|doc|transf|transferencia)\b/.test(n)) return false;
+      const resto = n.replace(/\b(pix|ted|doc|transf|transferencia|pagamento|pagto|pgto|via|enviado|enviada|recebido|recebida|realizado|realizada|efetuado|efetuada|de|da|do|para|por|em|conta|corrente|\d+)\b/g, ' ').trim();
+      return resto === '';
+    }
+    // Período do arquivo de extrato de conta: o mês em tela, no mesmo gate da
+    // transferência própria (nunca em fatura de cartão: parcelas têm data de
+    // compra antiga).
+    function _periodoArquivoConta() {
+      if (document.getElementById('iaCartaoSelecionado').value || !_transfPropriaAtiva()) return null;
+      const { mes, ano } = currentData.periodo;
+      const mm = String(mes).padStart(2, '0');
+      return { de: `${ano}-${mm}-01`, ate: `${ano}-${mm}-${String(new Date(ano, mes, 0).getDate()).padStart(2, '0')}` };
+    }
+    function _avisoSemLancamentosNoMes() {
+      const { mes, ano } = currentData.periodo;
+      toast(`Esse arquivo não tem lançamentos de ${MESES[mes - 1]} de ${ano}, o mês aberto na tela. Para importar outro mês, mude o mês na tela e importe o mesmo arquivo de novo.`, 'error', 9000);
+    }
+    // ── Arquivo de conta com vários meses (04/12/2026, em teste, mesmo gate) ──
+    // O banco da Luciana (Uber Conta) não deixa escolher o período: o .xlsx
+    // vem com 6 meses (75 mil caracteres) e o servidor recusa texto acima de
+    // 60 mil antes de chegar ao filtro do mês. Aqui, no navegador, a planilha
+    // ou o CSV/TXT de extrato de conta perde as linhas com data fora do mês em
+    // tela antes de ir para a IA. Só filtra arquivo em que a maior parte das
+    // linhas tem data (uma linha por lançamento); linhas sem data (cabeçalho,
+    // títulos) ficam. Extrato com a data só no topo de cada grupo de
+    // lançamentos não é filtrado e segue como antes. O servidor continua
+    // filtrando o período depois da IA, como garantia.
+    function _dataISODaCelula(valor) {
+      if (valor instanceof Date && !isNaN(valor)) {
+        return `${valor.getFullYear()}-${String(valor.getMonth() + 1).padStart(2, '0')}-${String(valor.getDate()).padStart(2, '0')}`;
+      }
+      const s = String(valor ?? '').trim().replace(/^"/, '');
+      let m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}|\d{2})(?!\d)/.exec(s);
+      if (m) {
+        const mes = Number(m[2]), dia = Number(m[1]);
+        if (mes < 1 || mes > 12 || dia < 1 || dia > 31) return null;
+        return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+      }
+      m = /^(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(s);
+      return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
+    }
+    // Devolve null quando o arquivo não tem cara de "uma data por linha".
+    function _filtrarPorPeriodo(linhas, celulasDe, periodo) {
+      const naoVazias = linhas.filter(l => celulasDe(l).some(c => String(c ?? '').trim() !== ''));
+      const datas = naoVazias.map(l => { for (const c of celulasDe(l)) { const d = _dataISODaCelula(c); if (d) return d; } return null; });
+      const comData = datas.filter(Boolean).length;
+      if (!comData || comData < naoVazias.length * 0.6) return null;
+      const dentro = d => d >= periodo.de && d <= periodo.ate;
+      return {
+        linhas: naoVazias.filter((_, i) => !datas[i] || dentro(datas[i])),
+        noPeriodo: datas.filter(d => d && dentro(d)).length,
+        fora: datas.filter(d => d && !dentro(d)).length,
+      };
+    }
+    // Planilha: uma linha de células por lançamento. Na célula de data do
+    // Excel vale o texto que o banco mostra (ex: "28/11/2026 23:06:00"); se
+    // esse texto não bater com a data guardada na célula (formato americano
+    // mês/dia), manda DD/MM/AAAA. Diferença de 1 dia é tolerada porque a
+    // biblioteca desloca alguns segundos a hora de células de data.
+    function _planilhaParaTextoNoPeriodo(XLSX, wb, periodo) {
+      const isoLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const celulaTexto = (bruta, formatada) => {
+        if (!(bruta instanceof Date) || isNaN(bruta)) return formatada;
+        const lida = _dataISODaCelula(formatada);
+        if (lida && Math.abs(Date.parse(lida) - Date.parse(isoLocal(bruta))) <= 86400000) return formatada;
+        return `${String(bruta.getDate()).padStart(2, '0')}/${String(bruta.getMonth() + 1).padStart(2, '0')}/${bruta.getFullYear()}`;
+      };
+      let noPeriodo = 0, fora = 0, filtrou = false;
+      const partes = wb.SheetNames.map(nome => {
+        const ws = wb.Sheets[nome];
+        const brutas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: false });
+        const formatadas = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: false });
+        const linhas = brutas.length === formatadas.length
+          ? brutas.map((l, i) => l.map((c, j) => celulaTexto(c, formatadas[i][j] ?? '')))
+          : formatadas;
+        const r = _filtrarPorPeriodo(linhas, l => l, periodo);
+        if (!r) return `--- ${nome} ---\n${XLSX.utils.sheet_to_csv(ws)}`;
+        filtrou = true; noPeriodo += r.noPeriodo; fora += r.fora;
+        return `--- ${nome} ---\n${XLSX.utils.sheet_to_csv(XLSX.utils.aoa_to_sheet(r.linhas))}`;
+      });
+      return filtrou ? { texto: partes.join('\n\n').trim(), noPeriodo, fora } : null;
+    }
+    // CSV/TXT: separa os campos só para achar a data; a linha vai inteira.
+    function _textoNoPeriodo(texto, periodo) {
+      const r = _filtrarPorPeriodo(texto.split(/\r?\n/), l => l.split(/[;,\t|]/), periodo);
+      return r ? { texto: r.linhas.join('\n'), noPeriodo: r.noPeriodo, fora: r.fora } : null;
+    }
     const _ehISOData = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
     function _normNomeConta(s) {
       return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -10361,7 +10455,11 @@
           };
           return;
         }
-        if (!item.transferenciaPropria) return;
+        if (!item.transferenciaPropria) {
+          // Pix sem nome: pergunta, mas sem supor que é transferência.
+          if (_pixSemNome(item.descricao)) item._transfCand = { jaExiste: false, sugeridaId: '__nao__', semNome: true };
+          return;
+        }
         // Perna solta na outra conta (importada antes como "fora do dashboard").
         const oposta = dir === 'saida' ? 'entrada' : 'saida';
         let sugeridaId = _contaPorNomeSugerido(item.contaSugerida, contaX);
@@ -10534,7 +10632,16 @@
             await abrirPassoLegado(wb);
             return;
           }
-          xlsxComoTexto = wb.SheetNames
+          // Extrato de conta (em teste): só as linhas do mês em tela.
+          const periodoArq = _periodoArquivoConta();
+          const filtrado = periodoArq ? _planilhaParaTextoNoPeriodo(window.XLSX, wb, periodoArq) : null;
+          if (filtrado && !filtrado.noPeriodo) {
+            _avisoSemLancamentosNoMes();
+            document.getElementById('iaPasso3').style.display = 'none';
+            document.getElementById('iaPasso2').style.display = 'block';
+            return;
+          }
+          xlsxComoTexto = filtrado ? filtrado.texto : wb.SheetNames
             .map(nome => `--- ${nome} ---\n${window.XLSX.utils.sheet_to_csv(wb.Sheets[nome])}`)
             .join('\n\n')
             .trim();
@@ -10574,6 +10681,11 @@
           // image" (achado 13/07/2026).
           conteudo     = await arquivo.text();
           tipoConteudo = 'texto';
+          // Extrato de conta (em teste): só as linhas do mês em tela.
+          const periodoArq = _periodoArquivoConta();
+          const filtrado = periodoArq ? _textoNoPeriodo(conteudo, periodoArq) : null;
+          if (filtrado && !filtrado.noPeriodo) { _avisoSemLancamentosNoMes(); return; }
+          if (filtrado) conteudo = filtrado.texto;
         } else if (arquivo) {
           // Lê como base64 e remove o prefixo "data:<mime>;base64," antes de enviar
           const base64completo = await new Promise((resolve, reject) => {
@@ -10599,7 +10711,7 @@
         // a IA lê só o mês em tela e soma os ganhos de aplicativo por dia.
         const _pm = currentData.periodo;
         const extrasIA = transfPropriaLote ? {
-          periodoImport: { de: `${_pm.ano}-${String(_pm.mes).padStart(2, '0')}-01`, ate: `${_pm.ano}-${String(_pm.mes).padStart(2, '0')}-${String(new Date(_pm.ano, _pm.mes, 0).getDate()).padStart(2, '0')}` },
+          periodoImport: _periodoArquivoConta(),
           agruparGanhosApp: true,
         } : {};
         const { itens: itensIA, vencimentoFatura, pagamentosFatura, periodoAplicado } = await categorizarExtratoIA(conteudo, tipoConteudo, nomesCartoesAtivos, pedidoTransf, extrasIA);
@@ -12177,7 +12289,7 @@
     function confirmarCategoriasIncertas(itens, avulsoInfo = null) {
       const incertos = itens
         .map((item, idx) => ({ item, idx }))
-        .filter(({ item }) => !item._transfCand && (item.categoriaIncerta === true || item.tipoIncerto === true));
+        .filter(({ item }) => (!item._transfCand || item._transfCand.semNome) && (item.categoriaIncerta === true || item.tipoIncerto === true));
       const transfs = itens.map((item, idx) => ({ item, idx })).filter(({ item }) => item._transfCand);
       if (!incertos.length && !avulsoInfo && !transfs.length) return Promise.resolve({ itens, cancelado: false, excluirAvulso: false });
 
@@ -12191,7 +12303,9 @@
         transfSection.innerHTML = `
           <div style="font-size:15px;font-weight:600;margin-bottom:4px;">Transferências entre suas contas</div>
           <p style="font-size:13px;color:var(--text-secondary);margin:0 0 12px;">
-            Estes lançamentos parecem dinheiro seu indo de uma conta sua para outra. Eles não contam como despesa nem receita. Confira a outra conta de cada um.
+            ${transfs.every(({ item }) => item._transfCand.semNome)
+              ? 'Estes Pix não dizem para quem foram. Se algum foi para outra conta sua, escolha a conta: assim ele não conta como despesa nem receita.'
+              : 'Estes lançamentos parecem dinheiro seu indo de uma conta sua para outra. Eles não contam como despesa nem receita. Confira a outra conta de cada um.'}
             ${outras.length ? '' : ' Você tem só uma conta cadastrada: se quiser acompanhar o saldo da outra, cadastre-a em <strong>Contas</strong> e, quando importar o extrato dela, a transferência se completa sem duplicar.'}
           </p>
           ${transfs.map(({ item, idx }) => {
@@ -12208,9 +12322,10 @@
               <select data-transf-idx="${idx}" style="width:100%;box-sizing:border-box;padding:8px 10px;background:var(--navy-mid);border:1px solid var(--border);border-radius:6px;color:var(--white);font-size:13px;font-family:inherit;">
                 ${outras.map(c => opt(c.id, c.nome)).join('')}
                 ${opt(_TRF_FORA, 'Outra conta minha que não está no dashboard')}
-                <option value="__nao__">Não é transferência (lançar como ${saida ? 'despesa' : 'receita'})</option>
+                <option value="__nao__" ${cand.sugeridaId === '__nao__' ? 'selected' : ''}>Não é transferência (lançar como ${saida ? 'despesa' : 'receita'})</option>
               </select>
               ${cand.jaExiste ? '<div style="font-size:12px;color:var(--positive);margin-top:6px;">Já está lançada como transferência. Não vai duplicar.</div>' : ''}
+              ${cand.semNome ? '<div style="font-size:12px;color:var(--text-muted);margin-top:6px;">O extrato não diz para quem foi. Se foi para outra conta sua, escolha a conta acima.</div>' : ''}
             </div>`;
           }).join('')}`;
         transfSection.style.display = '';
