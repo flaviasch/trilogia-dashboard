@@ -10313,6 +10313,12 @@
     }
     const _TRF_FORA = '__fora__';
     const _TRF_FORA_NOME = 'Outra conta sua (fora do dashboard)';
+    // Categorias que só existem para receita (mesma lista do prompt da IA em
+    // categorizarExtratoIA). Achado 04/12/2026, Luciana: Pix de R$ 14,70
+    // pago no almoço entrou como despesa, mas com a categoria "Transferência
+    // Recebida", e no Orçamento parecia dinheiro entrando. Despesa com uma
+    // dessas categorias vai para a revisão como "Outros".
+    const _CATS_SO_RECEITA = new Set(['Salário', 'Freelance / Prestação de Serviço', 'Transferência Recebida', 'Reembolso', 'Rendimento de Investimento', 'Restituição / Estorno']);
     // Pix sem o nome de quem recebeu ou mandou (04/12/2026, achado Luciana):
     // o extrato do Uber Conta só diz "Pagamento via PIX", sem destinatário,
     // então nem a IA nem regra nenhuma sabe se foi para outra conta dela
@@ -10715,6 +10721,9 @@
           agruparGanhosApp: true,
         } : {};
         const { itens: itensIA, vencimentoFatura, pagamentosFatura, periodoAplicado } = await categorizarExtratoIA(conteudo, tipoConteudo, nomesCartoesAtivos, pedidoTransf, extrasIA);
+        itensIA.forEach(i => {
+          if (i.tipo === 'despesa' && _CATS_SO_RECEITA.has(i.categoria)) { i.categoria = 'Outros'; i.categoriaIncerta = true; }
+        });
 
         // Fatura de cartão selecionada: marca cada despesa como cartao. A fatura
         // é UMA SÓ para o lote inteiro, não recalculada por item a partir da
@@ -12380,7 +12389,7 @@
             ${item.categoria
               ? `<option value="${escapeHtml(item.categoria)}">${escapeHtml(item.categoria)} (sugestão)</option>`
               : `<option value="" disabled selected>Selecione uma categoria</option>`}
-            ${catsExistentes.filter(c => c !== item.categoria).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
+            ${catsExistentes.filter(c => c !== item.categoria && (item.tipo !== 'despesa' || item.tipoIncerto || !_CATS_SO_RECEITA.has(c))).map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('')}
             <option value="__nova__">+ Nova categoria…</option>
           </select>
           <input type="text" data-incerta-nova-idx="${idx}" placeholder="Nome da nova categoria" autocomplete="off"
@@ -12433,7 +12442,10 @@
             if (novaCategoria) {
               itens[idx] = { ...itens[idx], categoria: novaCategoria };
               delete itens[idx].categoriaIncerta;
-              aprendizados.push(salvarCategoriaAprendida(itens[idx].descricao, novaCategoria).catch(() => {}));
+              // Despesa com categoria de receita não vira regra para as próximas importações.
+              if (!(itens[idx].tipo === 'despesa' && _CATS_SO_RECEITA.has(novaCategoria))) {
+                aprendizados.push(salvarCategoriaAprendida(itens[idx].descricao, novaCategoria).catch(() => {}));
+              }
             } else {
               delete itens[idx].categoriaIncerta;
             }
