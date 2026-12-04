@@ -10285,12 +10285,9 @@
     // (parcelas antigas têm data de compra de meses atrás).
     // Luciana incluída em 10/11/2026 a pedido da Flávia (ela importa o extrato
     // em partes ao longo do mês; vira a primeira usuária real a testar).
-    const _IMPORT_PERIODO_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br', 'lucianakawahara@gmail.com'];
+    // Liberado para todas em 04/12/2026 (pedido da Flávia).
     function _importPorPeriodoAtivo() {
-      const user = auth.currentUser;
-      if (!user) return false;
-      try { if (uidAtual() !== user.uid) return false; } catch (_) { return false; } // nunca no "ver como"
-      return _IMPORT_PERIODO_ALLOWLIST.includes((user.email || '').toLowerCase());
+      return !!auth.currentUser;
     }
 
     // ── Transferência entre contas da mesma titularidade (11/11/2026, em teste) ──
@@ -10303,13 +10300,10 @@
     // fora do dashboard" grava só a perna desta conta (sai do saldo dela sem
     // virar despesa); quando a outra conta é cadastrada e importada depois, a
     // perna solta ganha o par.
-    const _TRANSF_PROPRIA_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br', 'lucianakawahara@gmail.com'];
+    // Liberado para todas em 04/12/2026 (pedido da Flávia), inclusive o
+    // arquivo de vários meses e o Pix sem nome na revisão.
     function _transfPropriaAtiva() {
-      const user = auth.currentUser;
-      if (!user) return false;
-      // Vale também no "ver como" (18/11/2026, pedido da Flávia): o servidor
-      // só aplica se a conta vista também estiver na lista de teste.
-      return _TRANSF_PROPRIA_ALLOWLIST.includes((user.email || '').toLowerCase());
+      return !!auth.currentUser;
     }
     const _TRF_FORA = '__fora__';
     const _TRF_FORA_NOME = 'Outra conta sua (fora do dashboard)';

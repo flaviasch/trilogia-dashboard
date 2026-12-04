@@ -1956,16 +1956,9 @@ exports.categorizarExtratoIA = onCall(
     // Pix/TED da usuária para ela mesma não é despesa nem receita. Só liga
     // para a allowlist, na própria conta (nunca no "ver como": o frontend
     // não manda o pedido e aqui o uid precisa ser o do login).
-    const _TRANSF_PROPRIA_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br', 'lucianakawahara@gmail.com'];
-    const _emailLogado = String(auth.token?.email || '').toLowerCase();
-    let _gateTesteImport = auth.uid === uid && _TRANSF_PROPRIA_ALLOWLIST.includes(_emailLogado);
-    // "Ver como" (18/11/2026, pedido da Flávia para testar pela conta da
-    // Luciana): vale quando quem está logado é admin da lista E a conta vista
-    // também está na lista. Ver como de qualquer outra usuária segue sem gate.
-    if (!_gateTesteImport && auth.uid !== uid && auth.token?.admin === true && _TRANSF_PROPRIA_ALLOWLIST.includes(_emailLogado)) {
-      const alvo = await admin.auth().getUser(uid).catch(() => null);
-      _gateTesteImport = _TRANSF_PROPRIA_ALLOWLIST.includes(String(alvo?.email || '').toLowerCase());
-    }
+    // Liberado para todas em 04/12/2026 (pedido da Flávia): a própria conta
+    // ou o "ver como" de admin (requireSelfOrAdmin acima já barrou o resto).
+    const _gateTesteImport = true;
     const transfPropriaAtiva = _gateTesteImport && !!transferenciasProprias && typeof transferenciasProprias === 'object';
     // Extrato de conta com meses demais (18/11/2026, em teste, mesma allowlist):
     // o Uber Conta da Luciana exporta 6 meses (1.390 linhas) e a resposta da IA
