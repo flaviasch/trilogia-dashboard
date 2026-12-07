@@ -1257,6 +1257,10 @@ async function init(user) {
             && !new URLSearchParams(location.search).has('home')
             && sessionStorage.getItem('celAbriuOrcamento') !== '1') {
           sessionStorage.setItem('celAbriuOrcamento', '1');
+          // Conta da Flávia (admin com dashboard próprio): abrir o app é
+          // entrar como usuária, senão o Orçamento manda para o admin.html
+          // quando a última escolha no login foi "Painel Admin" (07/12/2026).
+          if (user.email === ADMIN_MASTER_EMAIL) localStorage.setItem('modoAcesso', 'usuario');
           location.replace('orcamento.html');
           return;
         }
