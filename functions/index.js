@@ -52,6 +52,9 @@ const { provisionar, deletePlanilha } = require('./lib/provisionar');
 const { MailerLiteClient } = require('./lib/mailerlite');
 const fechamentoPJ = require('./lib/fechamentoPJ');
 const { ZApiClient }       = require('./lib/zapi');
+// Esteira pós-venda por WhatsApp via Z-API: desligada em 07/12/2026 (o
+// WhatsApp é pela API oficial). true volta a agendar e enviar pela Z-API.
+const ESTEIRA_ZAPI_ATIVA   = false;
 const { calcularAgregadosOrcamento } = require('./lib/orcamento-calc-shared');
 const {
   sendEmail,
@@ -6165,6 +6168,8 @@ async function acionarEsteiraPosVenda({ email, nome, telefone, produto, produtoE
   }
 
   // Agenda mensagens WhatsApp no Firestore (processaWhatsAppAgendado as envia diariamente)
+  // Esteira pela Z-API desligada em 07/12/2026: não agenda mais nada.
+  if (!ESTEIRA_ZAPI_ATIVA) return;
   if (!telefone) {
     console.warn(`[posVenda] Telefone ausente para ${email} — WhatsApp não agendado.`);
     return;
@@ -13568,6 +13573,13 @@ exports.processaWhatsAppAgendado = onSchedule(
     secrets:  [sZapiId, sZapiToken, sZapiClient, sGmail], // sGmail: alertarErro precisa (auditoria 01/10/2026)
   },
   comMonitoramento('processaWhatsAppAgendado', async () => {
+    // Desligada em 07/12/2026 a pedido da Flávia: o WhatsApp agora é pela API
+    // oficial (whatsappCloud). A Z-API nunca foi conectada e esta função
+    // mandava um e-mail de erro todo dia às 10h.
+    if (!ESTEIRA_ZAPI_ATIVA) {
+      console.log('[whatsappAgendado] Esteira pela Z-API desligada (WhatsApp pela API oficial).');
+      return;
+    }
     if (await jaExecutouHoje('processaWhatsAppAgendado')) return;
 
     const zapiId     = sZapiId.value();
