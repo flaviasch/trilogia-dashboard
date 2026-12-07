@@ -638,6 +638,8 @@ exports.getNivelAcesso = onCall({}, async (request) => {
     nivelAcesso: _ehRaioXRestrita(docSnap.data()) ? 'raio-x' : null,
     temMentoria,
     ajusteRaioXFeito: !!docSnap.data().ajusteRaioX, // tela "Vamos ajustar o Raio-X" já respondida ou pulada
+    // Aviso de privacidade na importação com IA ainda não aceito (só Raio-X e allowlist de teste)
+    avisoExtratoIA: !docSnap.data().consentimentoExtratoIA && _avisoExtratoIAAtivo(docSnap.data(), auth.token?.email),
   };
 });
 
@@ -1075,6 +1077,32 @@ async function _exigeAcessoMentoria(uid, isAdminUser) {
 function _ehRaioXRestrita(m) {
   return !!m && m.nivelAcesso === 'raio-x' && m.assinaturaDashboard !== true;
 }
+/**
+ * Aviso de privacidade antes do envio de extrato à IA (item 6 do plano Raio-X,
+ * 04/12/2026). Vale para contas do plano Raio-X e, em teste, para a allowlist.
+ * O aceite é gravado uma vez em consentimentoExtratoIA, com a versão da
+ * Política; sem ele, categorizarExtratoIA recusa para essas contas.
+ */
+const _AVISO_EXTRATO_IA_ALLOWLIST = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
+function _avisoExtratoIAAtivo(m, emailCaller) {
+  return _ehRaioXRestrita(m) || _AVISO_EXTRATO_IA_ALLOWLIST.includes(String(emailCaller || '').trim().toLowerCase());
+}
+async function _exigeConsentimentoExtratoIA(request, uid) {
+  if (request.auth?.token?.admin === true && request.auth.uid !== uid) return; // "ver como"
+  const ref  = db.collection('mentoradas').doc(uid);
+  const snap = await ref.get();
+  if (!snap.exists) return;
+  const m = snap.data();
+  if (m.consentimentoExtratoIA) return;
+  if (!_avisoExtratoIAAtivo(m, request.auth?.token?.email)) return;
+  if (request.data?.aceitePrivacidadeIA !== true) {
+    throw new HttpsError('failed-precondition', 'Confirme o aviso de privacidade antes de enviar o extrato.');
+  }
+  await ref.update({
+    consentimentoExtratoIA: { em: admin.firestore.FieldValue.serverTimestamp(), versaoPolitica: LGPD_VERSAO_ATUAL },
+  });
+}
+
 async function _bloqueiaRaioX(request, uid) {
   if (request.auth?.token?.admin === true) return;
   const snap = await db.collection('mentoradas').doc(uid).get();
@@ -1898,6 +1926,7 @@ exports.categorizarExtratoIA = onCall(
     const auth = requireAuth(request);
     const { uid, conteudo, tipoConteudo, nomesCartoes, transferenciasProprias, periodoImport, agruparGanhosApp } = request.data;
     requireSelfOrAdmin(request, uid);
+    await _exigeConsentimentoExtratoIA(request, uid); // aviso de privacidade (plano Raio-X)
     // 10 a cada 10min — uso típico é 1-2 importações por mês; generoso o bastante
     // contra abuso sem incomodar uso legítimo (várias contas/cartões no mesmo dia).
     await checkRateLimit(uid, 'categorizarExtratoIA', 10, 600_000);
@@ -6522,6 +6551,27 @@ exports.kiwifyWebhook = onRequest({ cors: false, secrets: [...SECRETS_ALL, sKiwi
       .where('email', '==', email).limit(1).get();
 
     // ── AUTO-CRIAÇÃO: compra nova, mentorada não existe ainda ─────────────────
+    // Produto que o nome não identifica: antes virava conta de mentoria completa
+    // e sem prazo. Agora não cria nada e avisa a Flávia para liberar à mão
+    // (pedido 04/12/2026, item 3 do plano Raio-X).
+    if (mentSnap.empty && !produtoCodigo) {
+      console.warn(`[kiwify] Produto não identificado ("${nomeProduto}") — conta NÃO criada: ${maskEmail(email)}`);
+      try {
+        await sendEmail({
+          to: ADMIN_EMAIL,
+          subject: 'Kiwify: compra de produto não reconhecido (conta não criada)',
+          html: `<p>Chegou uma compra aprovada de um produto que o Dashboard não reconhece pelo nome, então nenhuma conta foi criada.</p>
+            <p><strong>Produto:</strong> ${_semTagHtml(nomeProduto) || '(sem nome)'}<br>
+            <strong>E-mail da cliente:</strong> ${_semTagHtml(email)}<br>
+            <strong>Valor:</strong> R$ ${Number(valorRecebido || 0).toFixed(2)}</p>
+            <p>Se ela deve ter acesso, crie a conta pelo admin. Se o produto é novo, me avise para incluir o nome no reconhecimento.</p>`,
+        });
+      } catch (err) {
+        console.error('[kiwify] Falha no aviso de produto não reconhecido:', err.message);
+      }
+      res.status(200).json({ ok: false, msg: 'Produto não reconhecido; conta não criada.' });
+      return;
+    }
     if (mentSnap.empty) {
       const nomeCliente = (
         body.Customer?.name        || body.Customer?.full_name ||
@@ -13384,7 +13434,7 @@ exports.verificarExpiracoes = onSchedule(
  *
  * Régua padrão (dashboard/clube pago): só D-7, aviso genérico de renovação — comportamento
  * inalterado desde antes de 10/07/2026.
- * Régua Raio-X (nivelAcesso: 'raio-x', degustação de 30 dias): D-7, D-3 e D-0, com copy de
+ * Régua Raio-X (nivelAcesso: 'raio-x', plano de 30 dias): D-5 e D-1 (desde 04/12/2026), com copy de
  * upgrade para o Dashboard completo (emailUpgradeDashboard contexto 'raio-x').
  */
 exports.notifExpiracaoProxima = onSchedule(
@@ -13397,10 +13447,12 @@ exports.notifExpiracaoProxima = onSchedule(
       d.setDate(d.getDate() + diasAFrente);
       return d.toISOString().slice(0, 10);
     };
+    // Raio-X: 5 dias antes e na véspera. O D-0 antigo chegava às 7h dizendo
+    // "hoje é o último dia" e a conta era bloqueada às 9h do mesmo dia.
     const REGUA = [
       { dias: 7, alvo: dataAlvo(7) },
-      { dias: 3, alvo: dataAlvo(3) },
-      { dias: 0, alvo: dataAlvo(0) },
+      { dias: 5, alvo: dataAlvo(5) },
+      { dias: 1, alvo: dataAlvo(1) },
     ];
 
     const snap = await db.collection('mentoradas')
@@ -13418,13 +13470,14 @@ exports.notifExpiracaoProxima = onSchedule(
       const diasRestantes = matchRegua ? matchRegua.dias : null;
       const ehRaioX = m.nivelAcesso === 'raio-x';
 
-      // D-3 e D-0 só existem para a régua do Raio-X; produtos fora dela mantêm só D-7.
+      // Raio-X recebe só D-5 e D-1; produtos fora dela mantêm só D-7.
+      if (ehRaioX && diasRestantes === 7) continue;
       if (!ehRaioX && diasRestantes !== 7) continue;
 
       const subject = ehRaioX
-        ? (diasRestantes === 0
-            ? 'Hoje é o último dia da sua degustação do Raio-X'
-            : `Sua degustação do Raio-X termina em ${diasRestantes} dias`)
+        ? (diasRestantes === 1
+            ? 'Seu Raio-X termina amanhã'
+            : `Seu Raio-X termina em ${diasRestantes} dias`)
         : 'Seu acesso ao Dashboard expira em 7 dias';
 
       const html = ehRaioX

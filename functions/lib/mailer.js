@@ -1518,8 +1518,9 @@ function emailRetencaoDia7(nome) {
  * @param {string} nome
  * @param {'mentoria'|'raio-x'} contexto — 'mentoria' (padrão, comportamento original):
  *   enviado quando a mentoria é encerrada. 'raio-x': enviado durante a régua de fim de
- *   degustação (D-7/D-3/D-0) do Raio-X, ver notifExpiracaoProxima.
- * @param {number|null} diasRestantes — só usado no contexto 'raio-x' (7, 3 ou 0).
+ *   fim do plano Raio-X (5 dias antes e véspera), ver notifExpiracaoProxima. No contexto
+ *   'raio-x' o Combo com Clube não aparece (Clube é só para ex-mentoradas).
+ * @param {number|null} diasRestantes — só usado no contexto 'raio-x' (5 ou 1).
  *
  * Preços atualizados em 10/07/2026 (R$147/1.470 → R$97/970, confirmado por Flávia).
  * Os links de checkout do Kiwify (pay.kiwify.com.br/...) não foram alterados —
@@ -1529,14 +1530,17 @@ function emailRetencaoDia7(nome) {
 function emailUpgradeDashboard(nome, contexto = 'mentoria', diasRestantes = null) {
   const intro = contexto === 'raio-x'
     ? {
-        titulo: diasRestantes === 0
-          ? 'Hoje é o último dia da sua degustação do Raio-X'
-          : `Faltam ${diasRestantes} dias para o fim da sua degustação do Raio-X`,
+        // Plano Raio-X com 30 dias de Dashboard: aviso 5 dias antes e na véspera
+        // (o acesso encerra na manhã do dia de expiração; pedido 04/12/2026).
+        titulo: diasRestantes === 1
+          ? 'Seu Raio-X termina amanhã'
+          : `Seu Raio-X termina em ${diasRestantes} dias`,
         paragrafo: `
-          Seu período de degustação do Raio-X no Dashboard Trilogia está chegando ao fim.
-          Se ele já te ajudou a enxergar para onde vai o seu dinheiro, o Dashboard completo
-          vai além: Patrimônio, Reservas de longo prazo e Perfil de investidor — tudo na
-          mesma conta, sem perder nada do que você já lançou no Orçamento.
+          Os 30 dias do seu Raio-X no Dashboard Trilogia estão chegando ao fim, e o acesso
+          não se renova sozinho. Se ele já te ajudou a enxergar para onde vai o seu dinheiro,
+          o Dashboard completo vai além: Patrimônio, Reservas de longo prazo e Perfil de
+          investidor, na mesma conta e com tudo o que você já lançou no Orçamento.
+          Use o mesmo e-mail da compra do Raio-X.
         `,
       }
     : {
@@ -1558,23 +1562,23 @@ function emailUpgradeDashboard(nome, contexto = 'mentoria', diasRestantes = null
       <tr>
         <td align="center" style="padding:0 8px 12px;">
           <a href="https://pay.kiwify.com.br/PSL7Vy5" style="${S.btn}">
-            Mensal — R$&nbsp;67/mês
+            Mensal: R$&nbsp;67/mês
           </a>
         </td>
       </tr>
       <tr>
         <td align="center" style="padding:0 8px;">
           <a href="https://pay.kiwify.com.br/hIoLfti" style="display:inline-block;background:#f3f4f6;color:#0D2B45;padding:14px 28px;border-radius:8px;font-size:15px;font-weight:600;text-decoration:none;">
-            Anual — R$&nbsp;670/ano <span style="font-size:12px;font-weight:400;color:#6b7280;">(economize 2 meses)</span>
+            Anual: R$&nbsp;670/ano <span style="font-size:12px;font-weight:400;color:#6b7280;">(economize 2 meses)</span>
           </a>
         </td>
       </tr>
     </table>
-    <p style="${S.pSmall}">
+    ${contexto === 'raio-x' ? '' : `<p style="${S.pSmall}">
       Prefere ter também acesso ao Clube Trilogia junto com o Dashboard? Existe o
       <a href="https://pay.kiwify.com.br/UzajRCK" style="color:#CFAE65;">Combo mensal — R$&nbsp;97/mês</a>
       ou o <a href="https://pay.kiwify.com.br/PcIs3z1" style="color:#CFAE65;">Combo anual — R$&nbsp;970/ano</a>.
-    </p>
+    </p>`}
     <p style="${S.pSmall}">
       Em caso de dúvidas, fale diretamente com a Flávia pelo WhatsApp ou e-mail.
     </p>

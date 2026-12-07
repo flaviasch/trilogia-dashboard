@@ -1625,6 +1625,15 @@
               <span id="iaArquivoNome" style="font-size:13px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Nenhum arquivo selecionado</span>
             </div>
           </div>
+          <!-- Aviso de privacidade antes do primeiro envio (plano Raio-X e teste, 04/12/2026) -->
+          <div id="iaAvisoPrivacidade" style="display:none;margin-bottom:16px;padding:12px 14px;border:1px solid rgba(207,174,101,.35);background:rgba(207,174,101,.08);border-radius:8px;font-size:13px;line-height:1.55;color:var(--text-secondary);">
+            <strong style="color:var(--white);">Antes de enviar</strong><br>
+            Seu extrato ou fatura será lido por inteligência artificial (Anthropic, nos Estados Unidos) só para identificar e categorizar os lançamentos. Ele pode conter nomes de estabelecimentos e de outras pessoas, então envie apenas o que você quer processar. Nada é usado para publicidade.
+            <a href="privacidade.html" target="_blank" style="color:var(--gold);">Ler a Política de Privacidade</a>
+            <label style="display:flex;align-items:flex-start;gap:8px;margin-top:10px;cursor:pointer;color:var(--white);">
+              <input type="checkbox" id="iaAceitePrivacidade" style="margin-top:3px;"> Li e concordo com o envio dos meus extratos para a categorização com IA.
+            </label>
+          </div>
           <div class="modal-actions">
             <button class="btn-cancel" id="btnCancelarImportarIA2" style="flex:1;">Cancelar</button>
             <button class="btn-cancel" id="btnIaVoltar" style="flex:1;">← Voltar</button>
@@ -5235,7 +5244,10 @@
       // Raio-X (degustação de 30 dias, só Orçamento): esconde nav de Patrimônio/
       // Reservas/Jornada e mostra o CTA de upgrade. Não bloqueia o resto do init.
       if (!VIEW_AS_UID) {
-        getNivelAcesso().then(({ nivelAcesso, ajusteRaioXFeito }) => {
+        getNivelAcesso().then(({ nivelAcesso, ajusteRaioXFeito, avisoExtratoIA }) => {
+          _precisaAvisoIA = !!avisoExtratoIA;
+          const _av = document.getElementById('iaAvisoPrivacidade');
+          if (_av) _av.style.display = _precisaAvisoIA ? '' : 'none';
           if (nivelAcesso === 'raio-x') {
             localStorage.setItem('nivelAcesso', 'raio-x');
             document.querySelectorAll('.nivel-completo').forEach(el => el.style.display = 'none');
@@ -10603,6 +10615,7 @@
       document.getElementById('iaArquivoNome').textContent = arquivo?.name || 'Nenhum arquivo selecionado';
     });
 
+    let _precisaAvisoIA = false; // aviso de privacidade da importação com IA ainda não aceito
     document.getElementById('btnConfirmarImportarIA').addEventListener('click', async () => {
       const btn     = document.getElementById('btnConfirmarImportarIA');
       const texto   = document.getElementById('iaExtratoTexto').value.trim();
@@ -10610,6 +10623,10 @@
 
       if (!texto && !arquivo) {
         toast('Cole o texto do extrato ou selecione um arquivo.', 'error');
+        return;
+      }
+      if (_precisaAvisoIA && !document.getElementById('iaAceitePrivacidade').checked) {
+        toast('Marque a confirmação do aviso de privacidade para continuar.', 'error');
         return;
       }
 
@@ -10714,7 +10731,12 @@
           periodoImport: _periodoArquivoConta(),
           agruparGanhosApp: true,
         } : {};
+        if (_precisaAvisoIA) extrasIA.aceitePrivacidadeIA = true;
         const { itens: itensIA, vencimentoFatura, pagamentosFatura, periodoAplicado } = await categorizarExtratoIA(conteudo, tipoConteudo, nomesCartoesAtivos, pedidoTransf, extrasIA);
+        if (_precisaAvisoIA) {
+          _precisaAvisoIA = false; // aceite gravado no servidor junto com este envio
+          document.getElementById('iaAvisoPrivacidade').style.display = 'none';
+        }
         itensIA.forEach(i => {
           if (i.tipo === 'despesa' && _CATS_SO_RECEITA.has(i.categoria)) { i.categoria = 'Outros'; i.categoriaIncerta = true; }
         });
