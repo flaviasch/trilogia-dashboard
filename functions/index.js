@@ -6249,6 +6249,30 @@ function _identificarProdutoKiwify(nomeProdutoLower) {
 }
 
 /**
+ * Confere a assinatura de um aviso da Kiwify. Formato real da Kiwify:
+ * ?signature= na URL, HMAC-SHA1 (hex, 40 caracteres) do JSON do corpo com o
+ * token do webhook. Testa o corpo cru e o JSON.stringify do corpo (é sobre
+ * este que a Kiwify calcula; normalmente são iguais). Alternativa: header
+ * X-Kiwify-Signature com HMAC-SHA256 do corpo cru (formato antigo do código).
+ */
+function _assinaturaKiwifyValida({ secret, rawBody, body, sigQuery, sigHeader }) {
+  const crypto = require('crypto');
+  const igual = (alg, dados, recebida) => {
+    const esperada = crypto.createHmac(alg, secret).update(dados).digest();
+    const rec = String(recebida || '').trim().toLowerCase();
+    if (!/^[0-9a-f]+$/.test(rec) || rec.length !== esperada.length * 2) return false;
+    return crypto.timingSafeEqual(esperada, Buffer.from(rec, 'hex'));
+  };
+  const corpos = [];
+  if (rawBody && rawBody.length) corpos.push(Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody));
+  if (body && typeof body === 'object') corpos.push(Buffer.from(JSON.stringify(body)));
+  if (sigQuery && corpos.some(c => igual('sha1', c, sigQuery))) return true;
+  const h = String(sigHeader || '').replace(/^sha(1|256)=/i, '');
+  if (h && corpos.some(c => igual('sha256', c, h) || igual('sha1', c, h))) return true;
+  return false;
+}
+
+/**
  * Webhook do Kiwify — registra pagamento automaticamente.
  * Endpoint público: POST /kiwifyWebhook
  *
@@ -6263,37 +6287,70 @@ function _identificarProdutoKiwify(nomeProdutoLower) {
 exports.kiwifyWebhook = onRequest({ cors: false, secrets: [...SECRETS_ALL, sKiwify, sMailerLite, sMailerLiteRaiox, sMailerLiteMapa, sMailerLiteJdd, sMailerLiteReserva] }, async (req, res) => {
   if (req.method !== 'POST') { res.status(405).send('Method Not Allowed'); return; }
 
-  // Verificação de origem Kiwify via HMAC-SHA256 — obrigatória
-  // Kiwify envia: X-Kiwify-Signature = HMAC-SHA256(rawBody, secret) em hex
-  const kiwifySecret = sKiwify.value();
+  // Verificação de origem Kiwify — obrigatória.
+  // A Kiwify manda a assinatura na URL: ?signature=<HMAC-SHA1 do corpo, hex>.
+  // De 29/05 a 07/12/2026 o código só olhava o header X-Kiwify-Signature com
+  // SHA-256, que a Kiwify não envia: TODO aviso real era recusado com 401
+  // (renovações, compras novas, cancelamentos). O header SHA-256 continua
+  // aceito como alternativa.
+  // trim: o secret foi gravado com quebra de linha no fim (mesmo problema das
+  // chaves VAPID, 581639a); a Kiwify assina com o token sem ela.
+  const kiwifySecret = String(sKiwify.value() || '').trim();
   if (!kiwifySecret) {
     console.error('[kiwify] KIWIFY_WEBHOOK_SECRET não configurado.');
     res.status(500).json({ error: 'Server misconfigured' }); return;
   }
 
-  const assinaturaRecebida = req.headers['x-kiwify-signature'] || req.headers['x-webhook-token'] || '';
-  const crypto = require('crypto');
-  const rawBody = req.rawBody || Buffer.from(JSON.stringify(req.body));
-
-  const assinaturaEsperada = crypto
-    .createHmac('sha256', kiwifySecret)
-    .update(rawBody)
-    .digest('hex');
-
-  const hmacValido  = crypto.timingSafeEqual(
-    Buffer.from(assinaturaEsperada, 'hex'),
-    Buffer.from(assinaturaRecebida.replace(/^sha256=/, ''), 'hex').length === 32
-      ? Buffer.from(assinaturaRecebida.replace(/^sha256=/, ''), 'hex')
-      : Buffer.alloc(32),
-  );
+  const hmacValido = _assinaturaKiwifyValida({
+    secret:     kiwifySecret,
+    rawBody:    req.rawBody,
+    body:       req.body,
+    sigQuery:   req.query?.signature,
+    sigHeader:  req.headers['x-kiwify-signature'] || req.headers['x-webhook-token'],
+  });
   if (!hmacValido) {
-    console.warn(`[kiwify] Requisição rejeitada — assinatura inválida.`);
-    errors.report(new Error(`[kiwify] Tentativa com assinatura inválida`));
+    const onde = req.query?.signature ? 'na URL' : (req.headers['x-kiwify-signature'] || req.headers['x-webhook-token']) ? 'no header' : 'ausente';
+    console.warn(`[kiwify] Requisição rejeitada — assinatura inválida (assinatura ${onde}).`);
+    errors.report(new Error(`[kiwify] Tentativa com assinatura inválida (${onde})`));
     res.status(401).json({ error: 'Unauthorized' }); return;
   }
 
+  // Idempotência por pedido: a Kiwify manda mais de um aviso para a mesma
+  // cobrança (ex.: compra aprovada + assinatura renovada) e repete o envio
+  // quando não recebe resposta. Sem esta trava, uma renovação baixaria duas
+  // parcelas e daria dois meses de acesso. Se o processamento der erro, a
+  // trava é desfeita para a próxima tentativa da Kiwify passar.
+  let travaPedidoRef = null;
+
   try {
     const body = req.body || {};
+    {
+      const evBruto = String(body.webhook_event_type || body.event || body.type || '').toLowerCase().replace(/\./g, '_');
+      const grupo = /cancel/.test(evBruto) ? 'cancelamento'
+        : /overdue|delayed|atras/.test(evBruto) ? 'atraso'
+        : 'pagamento';
+      const pedidoId = String(
+        body.order_id || body.Order?.id || body.Order?.order_id ||
+        body.data?.order_id || body.data?.id || ''
+      ).trim();
+      if (pedidoId) {
+        const chave = `${pedidoId}_${grupo}`.replace(/[\/\s]/g, '_').slice(0, 300);
+        travaPedidoRef = db.collection('kiwifyPedidosProcessados').doc(chave);
+        try {
+          await travaPedidoRef.create({
+            pedidoId, grupo, evento: evBruto,
+            recebidoEm: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        } catch (err) {
+          if (err.code === 6 || /already exists/i.test(err.message || '')) {
+            console.log(`[kiwify] Aviso repetido do pedido ${pedidoId} (${grupo}, ${evBruto}) — já processado, ignorado.`);
+            res.status(200).json({ ok: true, msg: 'Pedido já processado.' });
+            return;
+          }
+          throw err;
+        }
+      }
+    }
     // Kiwify envia o evento no campo "webhook_event_type"; outros campos como fallback
     const rawEvent = body.webhook_event_type || body.event || body.type || '';
     const event = rawEvent.toLowerCase().replace(/\./g, '_');
@@ -6933,6 +6990,7 @@ exports.kiwifyWebhook = onRequest({ cors: false, secrets: [...SECRETS_ALL, sKiwi
 
   } catch (err) {
     console.error('[kiwify] Erro interno:', err);
+    if (travaPedidoRef) await travaPedidoRef.delete().catch(() => {});
     res.status(500).json({ ok: false, error: err.message });
   }
 });
