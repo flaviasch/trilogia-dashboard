@@ -2179,6 +2179,16 @@ Regras obrigatórias:
       });
       itens = [...resto, ...[...grupos.values()].map(({ _n, ...g }) => (_n > 1 ? { ...g, descricao: `${g.descricao} (${_n} lançamentos)` } : g))];
     }
+    // Registro detalhado (09/12/2026): em 02/12 uma importação do Uber da
+    // Luciana perdeu todos os ganhos de corrida e não deu para saber em que
+    // passo (IA, filtro de período ou tela). Só contagens e datas: nenhuma
+    // descrição nem valor de lançamento vai para o log.
+    {
+      const _conta = (lst, t) => lst.filter(i => i.tipo === t).length;
+      const _fora = itensMapeados.filter(i => !_noPeriodo(i.data)).map(i => String(i.data || '(sem data)')).sort();
+      const _ganhos = itensMapeados.filter(i => i.tipo === 'receita' && /^(ganhos?|repasse)\b/i.test(i.descricao.trim())).length;
+      console.log(`[categorizarExtratoIA] detalhe uid=${uid} periodo=${periodo ? periodo.de + '..' + periodo.ate : 'todo'} agrupar=${agruparGanhos} | IA: receita=${_conta(itensMapeados, 'receita')} despesa=${_conta(itensMapeados, 'despesa')} ganhosApp=${_ganhos} receitasSemDescricao=${itensMapeados.filter(i => i.tipo === 'receita' && !i.descricao.trim()).length} semDataValida=${itensMapeados.filter(i => !_ehISO(i.data)).length} tokensSaida=${respostaIA?.usage?.output_tokens ?? '?'} parada=${respostaIA?.stop_reason || '?'} | fora do período=${_fora.length}${_fora.length ? ` (${_fora[0]}..${_fora[_fora.length - 1]})` : ''} | devolvido: receita=${_conta(itens, 'receita')} despesa=${_conta(itens, 'despesa')}`);
+    }
     if (periodo && itens.length === 0) {
       throw new HttpsError('invalid-argument', `Nenhum lançamento entre ${periodo.de.split('-').reverse().join('/')} e ${periodo.ate.split('-').reverse().join('/')} neste arquivo. Para importar outro mês, mude o mês na tela do Orçamento antes de importar.`);
     }
