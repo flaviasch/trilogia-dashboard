@@ -300,6 +300,22 @@
     .fj-resultado.mostrar { display: block; }
     .fj-resultado-linha { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; font-size: 13px; }
     .fj-resultado-linha strong { color: var(--gold); font-size: 16px; }
+    /* ─── Calculadora do Preço Real ──────── */
+    #modalPrecoReal .fj-modal { max-width: 560px; }
+    .pr-aviso { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 13px;
+      background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); color: #fca5a5; }
+    .pr-aviso.mostrar { display: block; }
+    .pr-resultado { padding: 20px; animation: prEntra .35s ease; }
+    @keyframes prEntra { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    .pr-manchete { font-family: 'Playfair Display', serif; font-size: 20px; line-height: 1.35; color: var(--white); margin-bottom: 16px; }
+    .pr-manchete strong { color: var(--gold); }
+    .pr-cards { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .pr-card { background: rgba(var(--rgb-fg),0.04); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .pr-card-rotulo { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-muted); margin-bottom: 4px; }
+    .pr-card-valor { font-size: 24px; font-weight: 700; color: var(--gold); }
+    .pr-card-nota { font-size: 12px; color: var(--text-secondary); margin-top: 2px; line-height: 1.4; }
+    .pr-rodape { margin-top: 12px; font-size: 12px; color: var(--text-muted); }
+    #prBtnCalcular.ok { background: var(--positive); }
     .fj-modal-acoes { display: flex; gap: 10px; margin-top: 20px; }
     .fj-btn {
       flex: 1; padding: 11px; border-radius: 8px; font-size: 13px; font-weight: 600;
@@ -636,11 +652,22 @@
         </div>
       </div>
 
-      <div class="fj-resultado" id="prResultado">
-        <div class="fj-resultado-linha"><span>Meses a mais até seu objetivo</span><strong id="prMesesAdicionais">0</strong></div>
-        <div class="fj-resultado-linha"><span>Valor futuro se investido</span><strong id="prValorFuturo">R$ 0</strong></div>
-        <div class="fj-resultado-linha"><span>% do seu objetivo</span><strong id="prPercentual">0%</strong></div>
-        <div class="fj-resultado-linha" id="prLinhaHoras" style="display:none"><span>Isso equivale a</span><strong id="prHorasTrabalho">0h</strong></div>
+      <div class="pr-aviso" id="prAviso" role="alert"></div>
+      <div class="fj-resultado pr-resultado" id="prResultado">
+        <div class="pr-manchete" id="prManchete"></div>
+        <div class="pr-cards">
+          <div class="pr-card">
+            <div class="pr-card-rotulo">Se esse dinheiro fosse investido</div>
+            <div class="pr-card-valor" id="prValorFuturo">R$ 0</div>
+            <div class="pr-card-nota" id="prPrazoFuturo"></div>
+          </div>
+          <div class="pr-card" id="prLinhaHoras" style="display:none">
+            <div class="pr-card-rotulo">O que a compra custa em trabalho</div>
+            <div class="pr-card-valor" id="prHorasTrabalho">0h</div>
+            <div class="pr-card-nota">do seu tempo de trabalho</div>
+          </div>
+        </div>
+        <div class="pr-rodape"><span id="prPercentual">0%</span> do seu objetivo financeiro. Meses a mais: <span id="prMesesAdicionais">0</span></div>
       </div>
 
       <div class="fj-modal-acoes">
@@ -1341,6 +1368,11 @@ REGRAS DE TEXTO:
         if (gasto > 0) {
           elValorSugerido.textContent = brlSimples(valor);
           elResultado.classList.add('mostrar');
+        elResultado.style.animation = 'none'; void elResultado.offsetWidth; elResultado.style.animation = '';
+        elResultado.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        const btn = document.getElementById('prBtnCalcular');
+        btn.textContent = 'Calculado ✓'; btn.classList.add('ok');
+        setTimeout(() => { btn.textContent = 'Calcular'; btn.classList.remove('ok'); }, 1200);
           btnUsar.style.display = '';
         } else {
           elResultado.classList.remove('mostrar');
@@ -1441,18 +1473,47 @@ REGRAS DE TEXTO:
         const valorFuturo = compra * Math.pow(1 + i, isFinite(mesesB) ? mesesB : 0);
         const percentual = objetivo > 0 ? (valorFuturo / objetivo) * 100 : 0;
 
-        document.getElementById('prMesesAdicionais').textContent = mesesAdicionais == null ? '—' : `${mesesAdicionais} meses`;
+        const aviso = document.getElementById('prAviso');
+        const faltando = [];
+        if (!(objetivo > 0)) faltando.push('o objetivo financeiro');
+        if (!(aporte > 0))   faltando.push('o aporte mensal');
+        if (!(compra > 0))   faltando.push('o valor da compra');
+        if (faltando.length) {
+          aviso.textContent = `Preencha ${faltando.join(', ')} para calcular.`;
+          aviso.classList.add('mostrar');
+          elResultado.classList.remove('mostrar');
+          return;
+        }
+        aviso.classList.remove('mostrar');
+
+        const plural = (n, u, us) => `${n} ${n === 1 ? u : us}`;
+        const duracao = (m) => {
+          const anos = Math.floor(m / 12), resto = m % 12, p = [];
+          if (anos) p.push(plural(anos, 'ano', 'anos'));
+          if (resto) p.push(plural(resto, 'mês', 'meses'));
+          return p.join(' e ');
+        };
+        const manchete = document.getElementById('prManchete');
+        if (mesesAdicionais == null) {
+          manchete.innerHTML = 'Com esses números, o objetivo não é alcançado. Aumente o aporte ou a rentabilidade.';
+        } else if (mesesAdicionais <= 0) {
+          manchete.innerHTML = `Essa compra <strong>não adia</strong> sua liberdade financeira de forma perceptível.`;
+        } else {
+          manchete.innerHTML = `Essa compra adia sua liberdade financeira em <strong>${duracao(mesesAdicionais)}</strong>.`;
+        }
+        document.getElementById('prMesesAdicionais').textContent = mesesAdicionais == null ? '—' : plural(Math.max(mesesAdicionais, 0), 'mês', 'meses');
         document.getElementById('prValorFuturo').textContent = brlSimples(valorFuturo);
-        document.getElementById('prPercentual').textContent = `${percentual.toFixed(1)}%`;
+        document.getElementById('prPercentual').textContent = `${percentual.toFixed(1).replace('.', ',')}%`;
+        const m = Math.round(mesesB);
+        document.getElementById('prPrazoFuturo').textContent = (isFinite(mesesB) && m > 0)
+          ? `Os ${brlSimples(compra)} de hoje viram isso daqui a ${duracao(m)}, quando você atingiria o objetivo.`
+          : '';
 
         // Horas de trabalho: só mostra se ela informou a renda. Semanas/mês = 4,345
-        // (52 semanas ÷ 12 meses), padrão de conversão salário → valor-hora.
-        if (renda > 0 && horasSemana > 0 && compra > 0) {
-          const horasMes  = horasSemana * 4.345;
-          const valorHora = renda / horasMes;
-          const horasCompra = compra / valorHora;
+        if (renda > 0 && horasSemana > 0) {
+          const horasCompra = compra / (renda / (horasSemana * 4.345));
           document.getElementById('prHorasTrabalho').textContent =
-            horasCompra >= 8 ? `${(horasCompra / 8).toFixed(1)} dias de trabalho` : `${horasCompra.toFixed(1)}h de trabalho`;
+            horasCompra >= 8 ? plural(+(horasCompra / 8).toFixed(1), 'dia', 'dias').replace('.', ',') : `${horasCompra.toFixed(1).replace('.', ',')}h`;
           elLinhaHoras.style.display = '';
         } else {
           elLinhaHoras.style.display = 'none';
