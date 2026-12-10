@@ -4449,6 +4449,8 @@ O envio não pode ser desfeito.`)) { btn.textContent = rotulo; btn.disabled = fa
       // Contato — exibição
       setText('detWhatsapp',   formatarTelefoneExibicao(m.telefone) || '—');
       setText('detNascimento', formatarNascimentoExibicao(m.dataNascimento) || '—');
+      // Sem celular no cadastro: puxa do CRM (lead com o mesmo e-mail ou nome) e salva (10/12/2026)
+      if (!String(m.telefone || '').replace(/\D/g, '')) _preencherTelefoneDoCrm(m);
       // pré-preenche campos de edição
       document.getElementById('editWhatsapp').value   = m.telefone || '';
       document.getElementById('editNascimento').value = m.dataNascimento
@@ -5007,6 +5009,12 @@ O envio não pode ser desfeito.`)) { btn.textContent = rotulo; btn.disabled = fa
             await updateLead(leadOrigemId, { convertidoEm: new Date().toISOString().split('T')[0] });
             const li = pipelineLeads.find(x => x.id === leadOrigemId);
             if (li) li.convertidoEm = new Date().toISOString().split('T')[0];
+            // Leva o WhatsApp do lead para o cadastro da mentorada nova (10/12/2026)
+            const telLead = _telefoneDoLead(li);
+            if (telLead && resultado?.uid) {
+              await updateMentorada(resultado.uid, { telefone: telLead })
+                .catch(e => console.warn('Não foi possível copiar o celular do lead:', e.message));
+            }
             verificarLeadsPendentesConta();
           } catch (e) { console.warn('Não foi possível marcar lead como convertido:', e.message); }
           document.getElementById('modalNova').removeAttribute('data-lead-origem-id');
@@ -6772,6 +6780,45 @@ ${m.nota ? `**Notas da mentora:**\n${m.nota}\n` : ''}
     const LEADS_POR_PAGINA   = 25;
     let pipelineLeads        = [];
     let pipelineCarregado    = false;
+
+    // ─── Celular da mentorada puxado do CRM (pedido da Flávia, 10/12/2026) ─────
+    // Mentorada sem telefone no cadastro: procura o lead do CRM com o mesmo
+    // e-mail (ou, sem e-mail, o mesmo nome completo) e grava o WhatsApp dele.
+    // Só grava quando há um número único; nunca troca um telefone já cadastrado.
+    function _telefoneDoLead(l) {
+      let d = String((l && l.whatsapp) || '').replace(/\D/g, '');
+      if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+      return (d.length === 10 || d.length === 11) ? d : '';
+    }
+    async function _telefoneDoCrm(m) {
+      if (!pipelineCarregado) { pipelineLeads = await getLeads(); pipelineCarregado = true; }
+      const norm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const email = String(m.email || '').trim().toLowerCase();
+      let cands = email ? pipelineLeads.filter(l => String(l.email || '').trim().toLowerCase() === email && _telefoneDoLead(l)) : [];
+      if (!cands.length && norm(m.nome)) cands = pipelineLeads.filter(l => norm(l.nome) === norm(m.nome) && _telefoneDoLead(l));
+      const numeros = [...new Set(cands.map(_telefoneDoLead))];
+      return numeros.length === 1 ? numeros[0] : '';
+    }
+    async function _preencherTelefoneDoCrm(m) {
+      try {
+        const telefone = await _telefoneDoCrm(m);
+        if (!telefone) return;
+        const uid = m.uid || m.id;
+        await updateMentorada(uid, { telefone });
+        m.telefone = telefone;
+        const idx = mentoradas.findIndex(x => (x.uid || x.id) === uid);
+        if (idx >= 0) mentoradas[idx].telefone = telefone;
+        if (mentoradaEmDetalhe && (mentoradaEmDetalhe.uid || mentoradaEmDetalhe.id) === uid) {
+          mentoradaEmDetalhe.telefone = telefone;
+          setText('detWhatsapp', formatarTelefoneExibicao(telefone) || '—');
+          const ed = document.getElementById('editWhatsapp');
+          if (ed) ed.value = telefone;
+          mostrarToast('📱 Celular puxado do CRM e salvo no cadastro.');
+        }
+      } catch (err) {
+        console.warn('[contato] Não consegui puxar o celular do CRM:', err && err.message);
+      }
+    }
     let pipelineBuscaAtual   = '';
     let pipelineEstagioAtual = '';
     let pipelineSegmentoAtual = '';
