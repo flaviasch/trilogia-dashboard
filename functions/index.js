@@ -636,7 +636,7 @@ exports.getNivelAcesso = onCall({}, async (request) => {
     if (parceiroSnap.exists) return { nivelAcesso: null, temMentoria: false };
     throw new HttpsError('not-found', `Mentorada não encontrada: ${uid}`);
   }
-  const temMentoria = await _temContratoMentoria(uid);
+  const temMentoria = await _temContratoMentoria(uid, docSnap.data().email || null);
   return {
     nivelAcesso: _ehRaioXRestrita(docSnap.data()) ? 'raio-x' : null,
     temMentoria,
@@ -918,9 +918,8 @@ exports.getDashboardHome = onCall(async (request) => {
     db.collection('config').doc('clubeUltimoAviso').get().catch(() => null),
     db.collection('mentoradas').doc(uid).collection('contratos').where('produto', 'in', ['mentoria', 'private']).limit(1).get().catch(() => null),
   ]);
-  const temMentoria = !!(contratosMentoriaSnap && !contratosMentoriaSnap.empty);
-
   if (!docSnap.exists) throw new HttpsError('not-found', `Mentorada não encontrada: ${uid}`);
+  const temMentoria = !!(contratosMentoriaSnap && !contratosMentoriaSnap.empty) || _ehContaInternaJornada(docSnap.data().email);
 
   const { nome, inicio, perfil: perfilFirestore, lgpdAceite, lgpdVersao, ultimoAcessoMes,
           assinaturaClube, assinaturaDashboard, mentoriaEncerrada, nivelAcesso,
@@ -1055,7 +1054,18 @@ exports.getDashboardHome = onCall(async (request) => {
 // essa checagem (createMentorada e o webhook Kiwify default pra hoje() em toda
 // conta nova, mentoria ou não). Sinal correto: existir contrato com produto
 // 'mentoria' ou 'private' em mentoradas/{uid}/contratos, qualquer status.
-async function _temContratoMentoria(uid) {
+// Contas internas (a própria Flávia e a conta de teste da Luiza) sempre veem a
+// Jornada, mesmo sem contrato de mentoria (11/12/2026: a Jornada sumiu da
+// home da Flávia, cuja conta pessoal não tem contrato).
+const _CONTAS_INTERNAS_JORNADA = ['flaviasch@gmail.com', 'flavia.schusciman@biginvest.com.br'];
+const _ehContaInternaJornada = email => _CONTAS_INTERNAS_JORNADA.includes(String(email || '').toLowerCase());
+
+async function _temContratoMentoria(uid, email) {
+  if (email === undefined) {
+    const doc = await db.collection('mentoradas').doc(uid).get();
+    email = doc.exists ? doc.data().email : null;
+  }
+  if (_ehContaInternaJornada(email)) return true;
   const snap = await db.collection('mentoradas').doc(uid).collection('contratos')
     .where('produto', 'in', ['mentoria', 'private']).limit(1).get();
   return !snap.empty;
