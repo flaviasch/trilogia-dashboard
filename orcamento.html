@@ -10738,6 +10738,20 @@
           document.getElementById('iaAvisoPrivacidade').style.display = 'none';
         }
         itensIA.forEach(i => {
+          // Texto do banco contradiz o tipo que a IA deu (11/12/2026, Luciana:
+          // "Pix recebido" de clientes veio como despesa e virou "Outros" pela
+          // regra abaixo; em nov/2026 um "Pix enviado" veio como receita). A
+          // linha vai para a revisão com o tipo do texto já escolhido e a
+          // pergunta Receita/Despesa, para ela confirmar.
+          const _desc = String(i.descricao || '');
+          const _estorno = /devolu|estorn/i.test(_desc);
+          if (!_estorno && i.tipo === 'despesa' && /\b(pix|ted|doc|transfer\w*)\s+recebid[oa]\b/i.test(_desc)) {
+            i.tipo = 'receita'; i.tipoIncerto = true; i.categoriaIncerta = true;
+            if (!_CATS_SO_RECEITA.has(i.categoria) && i.categoria !== 'Outros') i.categoria = 'Transferência Recebida';
+          } else if (!_estorno && i.tipo === 'receita' && /\b(pix|ted|doc|transfer\w*)\s+enviad[oa]\b/i.test(_desc)) {
+            i.tipo = 'despesa'; i.tipoIncerto = true; i.categoriaIncerta = true;
+            if (_CATS_SO_RECEITA.has(i.categoria)) i.categoria = 'Outros';
+          }
           if (i.tipo === 'despesa' && _CATS_SO_RECEITA.has(i.categoria)) { i.categoria = 'Outros'; i.categoriaIncerta = true; }
         });
 
@@ -12387,7 +12401,7 @@
         <div style="margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--border);">
           <div style="display:flex;justify-content:space-between;gap:10px;margin-bottom:6px;">
             <span style="font-size:13px;font-weight:500;min-width:0;">${escapeHtml(item.descricao || '(sem descrição)')}</span>
-            <span style="font-size:13px;font-weight:700;color:var(--negative);white-space:nowrap;flex-shrink:0;">${brl(item.valor)}</span>
+            <span style="font-size:13px;font-weight:700;color:${item.tipo === 'receita' ? 'var(--positive)' : 'var(--negative)'};white-space:nowrap;flex-shrink:0;">${item.tipo === 'receita' ? '+ ' : '− '}${brl(item.valor)}</span>
           </div>
           ${item.tipoIncerto ? `
           <div style="display:flex;gap:8px;margin-bottom:8px;">
